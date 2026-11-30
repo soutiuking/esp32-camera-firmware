@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+set(IDF_TARGET "esp32s3" CACHE STRING "Target chip")
+set(CAMERA_EXPECTED_PROFILE "n16r8_psram" CACHE STRING "Board memory profile")
+set(COMPONENTS main)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(esp32s3_camera VERSION 0.4.0)

@@ -1,0 +1,31 @@
+build*/
+sdkconfig*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+managed_components/
+*.map
+__pycache__/
+
+# Local diagnostics, source snapshots and build logs.
+/diagnostics/
+*.log
+
+# Generated firmware packages and local Python environments.
+/dist/
+/output/
+*.bin
+*.elf
+*.hex
+*.zip
+.venv/
+venv/
+.pytest_cache/
+
+# Local credentials and editor state.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.vscode/settings.json
+.vscode/c_cpp_properties.json

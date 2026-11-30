@@ -1,0 +1,43 @@
+"""Check navigation and retry actions in the actual firmware UI model."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+project = Path(__file__).resolve().parents[1]
+lcc = Path('E:/matlab-tools/sys/lcc64/lcc64')
+with tempfile.TemporaryDirectory(prefix='s3-ui-nav-') as directory:
+    work = Path(directory)
+    for name in ('ui_model.c', 'ui_model.h'):
+        shutil.copy2(project / 'main' / name, work / name)
+    (work / 'test.c').write_text(r'''
+#include <assert.h>
+#include <stdio.h>
+#include "ui_model.c"
+int main(void) {
+    ui_model_t ui;
+    ui_init(&ui,1);
+    assert(!ui.camera && !ui.card);
+    assert(ui_key(&ui,UI_KEY1,100) == UI_ACT_NONE && ui.page == UI_MENU);
+    assert(ui_key(&ui,UI_KEY1,200) == UI_ACT_NONE && ui.page == UI_LIVE);
+    assert(ui_key(&ui,UI_KEY2,300) == UI_ACT_GALLERY && ui.page == UI_GALLERY);
+    assert(ui_key(&ui,UI_KEY2,400) == UI_ACT_GALLERY && ui.page == UI_GALLERY);
+    assert(ui_key(&ui,UI_KEY3,500) == UI_ACT_NONE && ui.page == UI_GALLERY);
+    assert(ui_key(&ui,UI_KEY4,600) == UI_ACT_NONE && ui.page == UI_LIVE);
+    assert(ui_key(&ui,UI_KEY2,700) == UI_ACT_GALLERY && ui.page == UI_GALLERY);
+    assert(ui_key(&ui,UI_KEY1,800) == UI_ACT_NONE && ui.page == UI_LIVE);
+    ui.card = 1; ui.photo_count = 3; ui.photo_index = 0; ui.page = UI_GALLERY;
+    assert(ui_key(&ui,UI_KEY2,900) == UI_ACT_LOAD && ui.photo_index == 2);
+    assert(ui_key(&ui,UI_KEY3,1000) == UI_ACT_LOAD && ui.photo_index == 0);
+    assert(ui_key(&ui,UI_KEY4,1100) == UI_ACT_NONE && ui.page == UI_LIVE);
+    ui.busy = 1;
+    assert(ui_key(&ui,UI_KEY1,1200) == UI_ACT_NONE && ui.page == UI_LIVE);
+    puts("PASS: no-card gallery retry/exit, K1 menu/back without camera/card, normal photo navigation, busy guard");
+    return 0;
+}
+''')
+    subprocess.run([str(lcc / 'bin/lcc64.exe'), '-I' + str(lcc / 'include64'),
+                    '-I' + str(work), '-Fotest.obj', 'test.c'], cwd=work, check=True)
+    subprocess.run([str(lcc / 'bin/lcclnk64.exe'), '-subsystem', 'console',
+                    '-L' + str(lcc / 'lib64'), '-o', 'test.exe', 'test.obj'], cwd=work, check=True)
+    subprocess.run([str(work / 'test.exe')], cwd=work, check=True)

@@ -1,0 +1,94 @@
+menu "Camera board"
+
+    # This standalone project targets one physical module.
+    config CAMERA_BOARD_N16R8_DRAM
+        bool
+        default n
+    config CAMERA_BOARD_N16R2_PSRAM
+        bool
+        default y
+
+    choice CAMERA_PREVIEW
+        prompt "Preview resolution (landscape)"
+        default CAMERA_PREVIEW_QQVGA if CAMERA_BOARD_N16R8_DRAM
+        default CAMERA_PREVIEW_QVGA
+        config CAMERA_PREVIEW_QQVGA
+            bool "160 x 120, enlarged 2x on LCD"
+        config CAMERA_PREVIEW_QVGA
+            bool "320 x 240"
+    endchoice
+
+    config CAMERA_JPEG_QUALITY
+        int "Sensor JPEG quality (0 best, 63 worst)"
+        range 10 40
+        default 20 if CAMERA_BOARD_N16R8_DRAM
+        default 15
+
+    config CAMERA_XCLK_MHZ
+        int "Camera XCLK (MHz)"
+        range 10 20
+        default 20
+
+    config CAMERA_SENSOR_HMIRROR
+        bool "Mirror camera horizontally"
+        default n
+    config CAMERA_SENSOR_VFLIP
+        bool "Flip camera vertically"
+        default n
+
+    choice CAMERA_LCD_CONTROLLER
+        prompt "LCD controller / physical panel"
+        default CAMERA_LCD_ST7789
+        config CAMERA_LCD_ST7789
+            bool "ST7789 240x320 (320x240 landscape)"
+        config CAMERA_LCD_ST7735
+            bool "Temporary ST7735/S 128x160 (160x128 landscape, scaled UI)"
+    endchoice
+
+    config CAMERA_LCD_CLOCK_MHZ
+        int "LCD SPI clock (MHz)"
+        range 1 40
+        default 20
+        help
+            Reduce to 1 MHz when checking panel wiring or long jumper leads.
+    config CAMERA_LCD_BGR
+        bool "LCD uses BGR element order"
+        default n
+    config CAMERA_LCD_INVERT
+        bool "LCD color inversion"
+        default y
+    config CAMERA_LCD_MIRROR_X
+        bool "Mirror LCD X after swapping axes"
+        default y
+    config CAMERA_LCD_MIRROR_Y
+        bool "Mirror LCD Y after swapping axes"
+        default n
+    config CAMERA_LCD_X_GAP
+        int "LCD X offset in landscape mode"
+        range 0 80
+        default 0
+    config CAMERA_LCD_Y_GAP
+        int "LCD Y offset in landscape mode"
+        range 0 80
+        default 0
+    config CAMERA_BACKLIGHT_ACTIVE_LOW
+        bool "Backlight active low"
+        default n
+    config CAMERA_LCD_TEST_ONLY
+        bool "LCD color bars only (no camera or SD initialization)"
+        default n
+
+    config CAMERA_SD_CLOCK_KHZ
+        int "SDMMC 1-bit clock (kHz)"
+        range 400 20000
+        default 5000
+
+    config CAMERA_SD_TEST_ONLY
+        bool "SD identification / FAT read test only (no camera or Wi-Fi)"
+        default n
+
+    config CAMERA_POWER_DIAGNOSTIC
+        bool "Power isolation: no LCD/SD/Wi-Fi, K4 starts camera once"
+        default n
+
+endmenu

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>S3 Camera Lab · 本地预览</title>
+  <link rel="stylesheet" href="/lab-style.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">S3<span class="brand-separator">/</span>CAMERA LAB</a><span class="local"><i></i> 本地运行 · 无需连接开发板</span><span class="version">UI WORKBENCH / 01</span></header>
+  <main>
+    <section class="intro"><div><p class="eyebrow">ESP32-S3 · 原生像素屏幕预览</p><h1>相机交互实验室<span>。</span></h1><p class="subtitle">用四颗按键走完整个拍摄流程。屏幕、菜单和软件消抖，运行与固件相同的 C 代码。</p></div><button id="download" class="quiet">导出屏幕 PNG <span>↗</span></button></section>
+    <div class="workspace">
+      <section class="stage" aria-label="相机界面预览">
+        <div class="stage-top"><span class="mono">01 / DEVICE PREVIEW</span><span id="connection">正在连接本地核心…</span></div>
+        <div class="device">
+          <div class="device-brand"><span>FIELD<span class="small-mark"> / S3</span></span><div class="leds"><span><i id="led1"></i>LED 1</span><span><i id="led2"></i>LED 2</span></div></div>
+          <div class="screen-bezel"><img id="screen" src="/frame.png" width="320" height="240" alt="相机屏幕，320乘240像素"><span class="screen-label" id="panel-label">ST7789 · 320×240</span></div>
+          <div class="keys" aria-label="模拟开发板物理按键">
+            <button class="device-key" data-key="1" aria-label="K1 菜单或返回"><span>K1</span><b id="key-label-1">菜单</b><small>Esc / 1</small></button>
+            <button class="device-key" data-key="2" aria-label="K2 相册或上一项"><span>K2</span><b id="key-label-2">相册</b><small>← / 2</small></button>
+            <button class="device-key" data-key="3" aria-label="K3 设置或下一项"><span>K3</span><b id="key-label-3">设置</b><small>→ / 3</small></button>
+            <button class="device-key shutter" data-key="4" aria-label="K4 拍照或确认"><span>K4 <i></i></span><b id="key-label-4">拍照</b><small>Space / 4</small></button>
+          </div>
+          <div class="device-bottom"><span>OV SERIES / DVP</span><span id="device-profile">N16R2 + 2 MB</span></div>
+        </div>
+        <div class="stage-bottom"><span id="mode-label">取景</span><span class="divider"></span><span id="pixel-label">实际像素绘制 · 320×240</span><span class="shared-dot">共享固件 UI 核心</span></div>
+        <div class="status-grid"><div><label>拍摄尺寸</label><strong id="resolution">—</strong></div><div><label>JPEG 参数</label><strong id="quality">—</strong></div><div><label>本次拍摄</label><strong id="session">—</strong></div><div><label>状态</label><strong id="status">—</strong></div></div>
+      </section>
+      <aside class="test-panel">
+        <div class="panel-heading"><span class="mono">02 / TEST BENCH</span><span class="tag">交互与状态</span></div>
+        <section class="control-section"><h2>设备配置</h2><div class="field-row"><label for="screen-mode">屏幕预览</label><select id="screen-mode"><option value="st7735">ST7735 · 160×128 原生文字</option><option value="st7789">ST7789 · 320×240</option></select></div><div class="field-row"><label for="profile">主控路径</label><select id="profile"><option value="r2">N16R2 · 2 MB PSRAM</option><option value="r8">N16R8 · PSRAM 关闭</option></select></div><div class="field-row"><label for="sensor">摄像头</label><select id="sensor"><option value="5640">OV5640</option><option value="3660">OV3660</option><option value="2640">OV2640</option></select></div><p class="helper">切换主控会模拟重启，卡上的照片保留。R8 引脚复用时序不在本工具中仿真。</p></section>
+        <section class="control-section"><h2>异常场景</h2><div class="fault-grid"><label class="switch-row"><span>未插入 SD 卡</span><input type="checkbox" data-fault="no_card"><i></i></label><label class="switch-row"><span>SD 卡空间已满</span><input type="checkbox" data-fault="full"><i></i></label><label class="switch-row"><span>摄像头断开</span><input type="checkbox" data-fault="camera"><i></i></label><label class="switch-row"><span>写入发生错误</span><input type="checkbox" data-fault="write"><i></i></label></div></section>
+        <section class="control-section"><h2>软件消抖</h2><p class="helper">向 K4 输入抖动电平或持续按住；每次只应登记一次按下。</p><div class="button-pair"><button id="bounce">注入按键抖动</button><button id="hold">模拟持续按住</button></div><div class="debounce"><span>稳定阈值 <b>30 ms</b></span><span>K4 已登记 <b id="press-count">0</b> 次</span></div></section>
+        <section class="control-section card-section"><div class="section-line"><h2>虚拟存储卡</h2><button class="text-button" id="reboot">模拟重启 ↻</button></div><p class="helper">实际 JPEG 写入本机隔离目录，不会操作开发板或你的实体存储卡。</p><code id="card-location">正在读取路径…</code><div id="photo-summary">尚无照片。按 K4 拍摄。</div></section>
+      </aside>
+    </div>
+    <section class="activity"><div class="activity-heading"><h2>操作记录</h2><span class="mono">LOCAL EVENT TRACE</span><span id="event-count">0 EVENTS</span></div><ol id="events"><li>等待操作…</li></ol></section>
+    <footer class="page-footer"><span>可验证：页面、按键、消抖、错误处理、文件分组和回看。</span><span>实板验证：供电、DVP / SPI / SD 时序、帧率、R8 复用。</span></footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/lab-app.js"></script>
+</body>
+</html>

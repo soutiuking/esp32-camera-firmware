@@ -1,0 +1,36 @@
+# Generated ESP-IDF configuration, build outputs and downloaded dependencies.
+build*/
+sdkconfig*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+managed_components/
+diagnostics/
+empty-setup-20261128/
+*.log
+*.bin
+*.elf
+*.map
+*.hex
+*.zip
+*.obj
+*.dll
+*.so
+*.exe
+*.spec
+dist/
+output/
+qa/
+data/
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+
+# Machine-specific IDE settings and credentials.
+**/.vscode/settings.json
+**/.vscode/c_cpp_properties.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key

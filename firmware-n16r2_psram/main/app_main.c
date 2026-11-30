@@ -1,0 +1,354 @@
+#include <errno.h>
+#include <string.h>
+#include "sdkconfig.h"
+#include "board.h"
+#include "camera_service.h"
+#include "display.h"
+#include "jpeg_preview.h"
+#include "photo_gallery.h"
+#include "sd_card.h"
+#include "ui_model.h"
+#include "ui_display.h"
+#include "settings_store.h"
+#include "web_service.h"
+#include "driver/gpio.h"
+#include "esp_check.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+static const char *TAG = "camera_app";
+static QueueHandle_t s_keys;
+static SemaphoreHandle_t s_ui_lock;
+static ui_model_t s_ui;
+static SemaphoreHandle_t s_storage;
+static bool s_settings_pending;
+static uint32_t s_settings_changed;
+static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static void buttons_and_leds(void *arg)
+{
+    (void)arg;
+    const int pins[] = {BOARD_KEY1, BOARD_KEY2, BOARD_KEY3, BOARD_KEY4};
+    ui_button_t buttons[4];
+    int levels[4];
+    for (int i = 0; i < 4; ++i) {
+        levels[i] = gpio_get_level(pins[i]);
+        ui_button_init(buttons + i, !levels[i], now_ms());
+        ESP_LOGI(TAG, "K%d GPIO%d initial=%d (released=1, pressed=0)", i + 1, pins[i], levels[i]);
+    }
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+        uint32_t now = now_ms();
+        for (uint8_t i = 0; i < 4; ++i) {
+            int level = gpio_get_level(pins[i]);
+            if (level != levels[i]) {
+                levels[i] = level;
+                ESP_LOGI(TAG, "K%d GPIO%d raw=%d", i + 1, pins[i], level);
+            }
+            if (ui_button_sample(buttons + i, !level, now)) {
+                xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+                bool busy = s_ui.busy;
+                xSemaphoreGive(s_ui_lock);
+                ESP_LOGI(TAG, "K%d debounced; busy=%d", i + 1, busy);
+                if (!busy && xQueueSend(s_keys, &i, 0) != pdTRUE) { ESP_LOGW(TAG, "Key queue full"); }
+            }
+        }
+        int ready, activity;
+        xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+        ui_leds(&s_ui, now, &ready, &activity);
+        board_led_levels(s_ui.led1_percent, s_ui.led2_percent);
+        xSemaphoreGive(s_ui_lock);
+        board_led_ready(ready); board_led_write(activity);
+    }
+}
+
+static void draw_ui(void)
+{
+    ui_model_t snapshot;
+    xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+    ui_tick(&s_ui, now_ms()); snapshot = s_ui;
+    xSemaphoreGive(s_ui_lock);
+    esp_err_t error = ui_display_draw(&snapshot, now_ms());
+    if (error != ESP_OK) { ESP_LOGW(TAG, "UI: %s", esp_err_to_name(error)); }
+}
+
+static void load_photo(void)
+{
+    const gallery_item_t *item = photo_gallery_item(s_ui.photo_index);
+    if (!item) { return; }
+    unsigned width = 0, height = 0;
+    xSemaphoreTake(s_storage,portMAX_DELAY);
+    esp_err_t error = jpeg_preview_file(item->path, &width, &height);
+    xSemaphoreGive(s_storage);
+    xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+    s_ui.photo = item->info;
+    s_ui.photo.width = width; s_ui.photo.height = height;
+    s_ui.error = error == ESP_OK ? UI_ERR_NONE : UI_ERR_READ;
+    xSemaphoreGive(s_ui_lock);
+}
+
+static void gallery(void)
+{
+    xSemaphoreTake(s_storage,portMAX_DELAY);
+    esp_err_t mount = sd_card_mount();
+    int error = mount == ESP_OK ? photo_gallery_scan("/sdcard/DCIM") : ENODEV;
+    xSemaphoreGive(s_storage);
+    xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+    s_ui.card = mount == ESP_OK;
+    s_ui.photo_count = error ? 0 : photo_gallery_count();
+    s_ui.photo_index = s_ui.photo_count ? s_ui.photo_count - 1 : 0;
+    s_ui.error = mount != ESP_OK ? UI_ERR_NO_CARD : error ? UI_ERR_READ : UI_ERR_NONE;
+    xSemaphoreGive(s_ui_lock);
+    if (!error && s_ui.photo_count) { load_photo(); }
+}
+
+static void take_photo(void)
+{
+    draw_ui();
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t status=s_ui;xSemaphoreGive(s_ui_lock);
+    web_service_publish(&status);
+    xSemaphoreTake(s_storage,portMAX_DELAY);
+    int failure = UI_ERR_WRITE;
+    photo_saved_t saved = {0};
+    if (sd_card_mount() != ESP_OK) { failure = UI_ERR_NO_CARD; goto finish; }
+    esp_err_t error = camera_service_photo_mode(true);
+    if (error != ESP_OK) { failure = UI_ERR_CAMERA; goto restore; }
+    camera_fb_t *frame = camera_service_get();
+    if (frame) { camera_service_return(frame); }
+    frame = camera_service_get();
+    if (!frame) { failure = UI_ERR_CAMERA; goto restore; }
+    int result = sd_card_save(frame->buf, frame->len, &saved);
+    failure = result == 0 ? UI_ERR_NONE : result == ENOSPC ? UI_ERR_FULL : UI_ERR_WRITE;
+    if (!failure) { ESP_LOGI(TAG, "Saved %s (%ux%u, %u bytes)", saved.path,
+                             (unsigned)frame->width, (unsigned)frame->height, (unsigned)frame->len); }
+    else { ESP_LOGE(TAG, "Save: %s", strerror(result)); }
+    camera_service_return(frame);
+    if (!failure && s_ui.review) {
+        unsigned w, h;
+        if (jpeg_preview_file(saved.path, &w, &h) != ESP_OK) { ESP_LOGW(TAG, "Saved photo review failed"); }
+    }
+restore:
+    error = camera_service_photo_mode(false);
+    if (error != ESP_OK) { ESP_LOGW(TAG, "Preview restore: %s", esp_err_to_name(error)); }
+finish:
+    xSemaphoreGive(s_storage);
+    xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+    ui_capture_result(&s_ui, failure, saved.session, saved.photo, now_ms());
+    if (failure == UI_ERR_NO_CARD) { s_ui.card = 0; }
+    xSemaphoreGive(s_ui_lock);
+    draw_ui();
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);status=s_ui;xSemaphoreGive(s_ui_lock);
+    web_service_publish(&status);
+    vTaskDelay(pdMS_TO_TICKS(!failure && s_ui.review ? 1000 : 350));
+    xQueueReset(s_keys);
+}
+
+static void apply_settings(void)
+{
+    ui_model_t snapshot;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);snapshot=s_ui;xSemaphoreGive(s_ui_lock);
+    camera_service_settings(snapshot.resolution,ui_jpeg_quality(&snapshot));
+    esp_err_t error=web_service_wifi(snapshot.wifi);
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+    s_ui.wifi_active=error==ESP_OK && snapshot.wifi;s_ui.wifi_error=error!=ESP_OK;
+    xSemaphoreGive(s_ui_lock);
+    if (error!=ESP_OK) { ESP_LOGW(TAG,"Wi-Fi: %s",esp_err_to_name(error)); }
+}
+
+static void commit_settings(void)
+{
+    if (!s_settings_pending) { return; }
+    ui_model_t snapshot;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);snapshot=s_ui;xSemaphoreGive(s_ui_lock);
+    esp_err_t error=settings_store_save(&snapshot);
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.settings_error=error!=ESP_OK;xSemaphoreGive(s_ui_lock);
+    s_settings_pending=false;
+    if (error!=ESP_OK) { ESP_LOGE(TAG,"NVS settings save failed: %s",esp_err_to_name(error)); }
+}
+
+#if CONFIG_CAMERA_POWER_DIAGNOSTIC
+static void camera_power_diagnostic(void)
+{
+    // The camera supply is hard-wired. This only isolates digital activity;
+    // RESET is MCU EN and PWDN is tied low, so neither can be controlled here.
+    const int inputs[] = {BOARD_CAM_SDA, BOARD_CAM_SCL, BOARD_CAM_VSYNC,
+        BOARD_CAM_HREF, BOARD_CAM_PCLK, BOARD_CAM_D0, BOARD_CAM_D1,
+        BOARD_CAM_D2, BOARD_CAM_D3, BOARD_CAM_D4, BOARD_CAM_D5,
+        BOARD_CAM_D6, BOARD_CAM_D7};
+    gpio_config_t pins = {0};
+    pins.mode = GPIO_MODE_INPUT;
+    for (unsigned i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i) {
+        pins.pin_bit_mask |= 1ULL << inputs[i];
+    }
+    ESP_ERROR_CHECK(gpio_config(&pins));
+    ESP_ERROR_CHECK(gpio_set_level(BOARD_CAM_XCLK, 0));
+    ESP_ERROR_CHECK(gpio_set_direction(BOARD_CAM_XCLK, GPIO_MODE_OUTPUT));
+    ESP_ERROR_CHECK(display_backlight(false));
+    gpio_config_t key = {.pin_bit_mask = 1ULL << BOARD_KEY4,
+        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    ESP_ERROR_CHECK(gpio_config(&key));
+    ESP_LOGW(TAG, "POWER A: camera supply remains connected; XCLK=0, SCCB inputs/no pulls; LCD/SD/Wi-Fi not initialized");
+    ESP_LOGW(TAG, "Measure PSU CV/CC, current, 3.3V, U3 2.8V and U4 1.5V. K4 starts camera ONCE; do not hot-plug");
+    // Require a released key followed by a stable press.
+    while (!gpio_get_level(BOARD_KEY4)) { vTaskDelay(pdMS_TO_TICKS(20)); }
+    unsigned stable = 0;
+    while (stable < 3) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        stable = gpio_get_level(BOARD_KEY4) ? 0 : stable + 1;
+    }
+    ESP_LOGW(TAG, "POWER B: enabling XCLK and probing sensor now; compare supply/current with POWER A");
+    esp_err_t error = camera_service_init();
+    ESP_LOGW(TAG, "POWER B result: %s; no automatic camera retry; reset to repeat", esp_err_to_name(error));
+    for (;;) { vTaskDelay(pdMS_TO_TICKS(1000)); }
+}
+#endif
+
+void app_main(void)
+{
+#if CONFIG_CAMERA_POWER_DIAGNOSTIC
+    camera_power_diagnostic();
+    return;
+#endif
+    uint32_t boot_at=now_ms();
+    ESP_ERROR_CHECK(display_backlight(false));
+    ESP_ERROR_CHECK(board_init());
+    ESP_ERROR_CHECK(display_init());
+#if CONFIG_CAMERA_LCD_TEST_ONLY
+    ESP_LOGI(TAG, "LCD color bars only");
+    return;
+#endif
+    ESP_ERROR_CHECK(ui_display_init());
+    ESP_ERROR_CHECK(ui_display_startup("STARTING..."));
+    ESP_ERROR_CHECK(display_backlight(true));
+    ESP_LOGI(TAG,"Startup screen ready after %lu ms from app_main",(unsigned long)(now_ms()-boot_at));
+#if CONFIG_CAMERA_SD_TEST_ONLY
+    ESP_LOGI(TAG, "SD-only diagnostic: camera and Wi-Fi have not been initialized");
+    esp_err_t sd_test = sd_card_mount();
+    ESP_ERROR_CHECK(ui_display_startup(sd_test == ESP_OK ? "SD READ OK" : "SD FAIL: SEE UART"));
+    ESP_LOGI(TAG, "SD-only diagnostic finished: %s; reset to repeat", esp_err_to_name(sd_test));
+    return;
+#endif
+    ESP_ERROR_CHECK(jpeg_preview_init());
+    s_ui_lock = xSemaphoreCreateMutex();
+    s_storage = xSemaphoreCreateMutex();
+    s_keys = xQueueCreate(4, sizeof(uint8_t));
+    ESP_ERROR_CHECK(s_ui_lock && s_keys && s_storage ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(web_service_init(s_storage));
+#if CONFIG_CAMERA_BOARD_N16R2_PSRAM
+    ui_init(&s_ui, 1);
+#else
+    ui_init(&s_ui, 0);
+#endif
+#if CONFIG_CAMERA_PREVIEW_QQVGA
+    s_ui.preview_width=160;s_ui.preview_height=120;
+#else
+    s_ui.preview_width=320;s_ui.preview_height=240;
+#endif
+    esp_err_t setting_error=settings_store_init();
+    if (setting_error==ESP_OK) { setting_error=settings_store_load(&s_ui); }
+    s_ui.settings_error=setting_error!=ESP_OK;
+    if (setting_error!=ESP_OK) { ESP_LOGW(TAG,"NVS load: %s; using defaults",esp_err_to_name(setting_error)); }
+    ESP_ERROR_CHECK(xTaskCreate(buttons_and_leds, "keys_leds", 3072, NULL, 3, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    camera_service_settings(s_ui.resolution, ui_jpeg_quality(&s_ui));
+    ESP_ERROR_CHECK(ui_display_startup("CAMERA..."));
+    bool camera_ok = camera_service_init() == ESP_OK;
+    // Show the first valid camera frame before SD mounting or Wi-Fi startup.
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
+    if (camera_ok) {
+        camera_fb_t *first=camera_service_get();
+        if (first) {
+            esp_err_t first_error=jpeg_preview_draw(first->buf,first->len);
+            camera_service_return(first);
+            if (first_error==ESP_OK) {
+                ESP_LOGI(TAG,"First preview ready after %lu ms from app_main",(unsigned long)(now_ms()-boot_at));
+            } else { camera_ok=false; }
+        } else { camera_ok=false; }
+    }
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
+    draw_ui();
+    int card_ready=sd_card_mount()==ESP_OK;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.card=card_ready;xSemaphoreGive(s_ui_lock);
+    ESP_LOGI(TAG, "After SD mount: K1 GPIO14=%d; input configuration follows", gpio_get_level(BOARD_KEY1));
+    gpio_dump_io_configuration(stdout, 1ULL << BOARD_KEY1);
+    apply_settings();
+    uint32_t retry_at = now_ms(), stats_at = retry_at;
+    unsigned frames = 0, failures = 0;
+    bool dirty = true;
+    for (;;) {
+        uint32_t now = now_ms();
+        xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+        s_ui.camera = camera_ok;
+        sensor_t *sensor = camera_ok ? esp_camera_sensor_get() : NULL;
+        if (sensor) { s_ui.sensor = sensor->id.PID == OV5640_PID ? 5640 : sensor->id.PID == OV3660_PID ? 3660 : 2640; }
+        if (!camera_ok) { s_ui.error = UI_ERR_CAMERA; }
+        int had_notice = s_ui.notice;
+        ui_tick(&s_ui, now);
+        dirty |= had_notice != s_ui.notice;
+        xSemaphoreGive(s_ui_lock);
+        uint8_t key;
+        if (xQueueReceive(s_keys, &key, 0) == pdTRUE) {
+            if (key == UI_KEY4 && s_ui.page == UI_LIVE && !s_ui.card) {
+                xSemaphoreTake(s_storage,portMAX_DELAY);
+                int card = sd_card_mount() == ESP_OK;
+                xSemaphoreGive(s_storage);
+                xSemaphoreTake(s_ui_lock, portMAX_DELAY); s_ui.card = card; xSemaphoreGive(s_ui_lock);
+            }
+            xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+            int old_page=s_ui.page;
+            int action = ui_key(&s_ui, key, now);
+            int new_page=s_ui.page;
+            xSemaphoreGive(s_ui_lock);
+            ESP_LOGI(TAG, "K%d handled: page %d -> %d, action=%d", key + 1, old_page, new_page, action);
+            if (old_page==UI_SETTINGS && s_ui.page!=UI_SETTINGS) { commit_settings(); }
+            if (action == UI_ACT_CAPTURE) { commit_settings();take_photo(); }
+            if (action == UI_ACT_GALLERY) { gallery(); }
+            if (action == UI_ACT_LOAD) { load_photo(); }
+            if (action == UI_ACT_APPLY) {
+                apply_settings();s_settings_pending=true;s_settings_changed=now_ms();
+            }
+            dirty = true;
+        }
+        if (s_ui.page == UI_LIVE && camera_ok) {
+            camera_fb_t *frame = camera_service_get();
+            if (frame) {
+                esp_err_t error = jpeg_preview_draw(frame->buf, frame->len);
+                web_service_preview(frame->buf,frame->len);
+                camera_service_return(frame);
+                if (error == ESP_OK) { ++frames; }
+                failures = 0; dirty = true;
+            } else if (++failures >= 3) { camera_ok = false; failures = 0; }
+        } else if (!camera_ok && s_ui.page == UI_LIVE && (uint32_t)(now - retry_at) >= 2000) {
+            retry_at = now;
+            camera_ok = camera_service_init() == ESP_OK;
+            xSemaphoreTake(s_ui_lock, portMAX_DELAY);
+            s_ui.camera = camera_ok; s_ui.error = camera_ok ? UI_ERR_NONE : UI_ERR_CAMERA;
+            xSemaphoreGive(s_ui_lock);
+            dirty = true;
+        }
+        if (dirty) { draw_ui(); dirty = false; }
+        now = now_ms(); // Capturing / decoding may have crossed a statistics boundary.
+        if (s_settings_pending && (uint32_t)(now-s_settings_changed)>=700) {
+            commit_settings();dirty=true;
+        }
+        if ((uint32_t)(now - stats_at) >= 5000) {
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            s_ui.fps10=(int)(frames*10000.0/(uint32_t)(now-stats_at));
+            xSemaphoreGive(s_ui_lock);
+            ESP_LOGI(TAG, "Preview %.1f fps; internal=%u PSRAM=%u; page=%d; shutter=K4/GPIO48",
+                     frames * 1000.0 / (uint32_t)(now - stats_at),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), s_ui.page);
+            ESP_LOGI(TAG, "Keys raw (released=1): K1/GPIO14=%d K2/GPIO21=%d K3/GPIO47=%d K4/GPIO48=%d",
+                     gpio_get_level(BOARD_KEY1), gpio_get_level(BOARD_KEY2),
+                     gpio_get_level(BOARD_KEY3), gpio_get_level(BOARD_KEY4));
+            frames = 0; stats_at = now;
+        }
+        xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t status=s_ui;xSemaphoreGive(s_ui_lock);
+        web_service_publish(&status);
+        vTaskDelay(pdMS_TO_TICKS(s_ui.page == UI_LIVE ? 1 : 10));
+    }
+}
