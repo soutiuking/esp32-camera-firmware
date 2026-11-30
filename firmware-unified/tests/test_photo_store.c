@@ -69,10 +69,19 @@ static void write_fixture(const char *path, const char *data)
     assert(fclose(file) == 0);
 }
 
+static void join_path(char *path, size_t capacity, const char *parent, const char *name)
+{
+    size_t parent_len = strlen(parent), name_len = strlen(name);
+    assert(parent_len + name_len + 2 <= capacity);
+    memcpy(path, parent, parent_len);
+    path[parent_len] = '/';
+    memcpy(path + parent_len + 1, name, name_len + 1);
+}
+
 static void reset_store(photo_store_t *store, const char *test_name)
 {
     char path[128];
-    snprintf(path, sizeof(path), "%s/%s", s_root, test_name);
+    join_path(path, sizeof(path), s_root, test_name);
     assert(photo_store_init(store, path) == 0);
 }
 
@@ -107,7 +116,7 @@ int main(int argc, char **argv)
     assert(photo_store_save(&store, s_jpeg, sizeof(s_jpeg), &saved) == ENOSPC);
     assert(store.session == 0);
     char session_path[256];
-    snprintf(session_path, sizeof(session_path), "%s/SESSION_000001", store.root);
+    join_path(session_path, sizeof(session_path), store.root, "SESSION_000001");
     assert(!exists(session_path));
     s_write_failure = 0;
     s_sync_failure = 1;
@@ -133,14 +142,14 @@ int main(int argc, char **argv)
     expect_bytes(previous, s_jpeg, sizeof(s_jpeg));
     s_write_failure = 0;
     char collision[256];
-    snprintf(collision, sizeof(collision), "%s/IMG_000001_000002.JPG", store.session_dir);
+    join_path(collision, sizeof(collision), store.session_dir, "IMG_000001_000002.JPG");
     write_fixture(collision, "keep-existing");
-    snprintf(collision, sizeof(collision), "%s/IMG_000001_000003.TMP", store.session_dir);
+    join_path(collision, sizeof(collision), store.session_dir, "IMG_000001_000003.TMP");
     write_fixture(collision, "keep-interrupted");
     assert(photo_store_save(&store, s_jpeg, sizeof(s_jpeg), &saved) == 0);
     assert(saved.photo == 4);
     expect_bytes(collision, (const uint8_t *)"keep-interrupted", 16);
-    snprintf(collision, sizeof(collision), "%s/IMG_000001_000002.JPG", store.session_dir);
+    join_path(collision, sizeof(collision), store.session_dir, "IMG_000001_000002.JPG");
     expect_bytes(collision, (const uint8_t *)"keep-existing", 13);
     store.next_photo = PHOTO_COUNTER_MAX;
     assert(photo_store_save(&store, s_jpeg, sizeof(s_jpeg), &saved) == 0);
@@ -150,7 +159,7 @@ int main(int argc, char **argv)
 
     reset_store(&store, "session_limit");
     assert(ensure_directory(store.root) == 0);
-    snprintf(collision, sizeof(collision), "%s/SESSION_999999", store.root);
+    join_path(collision, sizeof(collision), store.root, "SESSION_999999");
     assert(ensure_directory(collision) == 0);
     assert(photo_store_save(&store, s_jpeg, sizeof(s_jpeg), &saved) == ENOSPC);
     reset_store(&store, "bad_root");

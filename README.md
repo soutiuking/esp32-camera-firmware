@@ -1,6 +1,6 @@
 # ESP32-S3 相机工程
 
-新版、旧版固件及电脑工具统一在本仓库管理。当前经过同步验证的版本为 `v0.4.1`，发布记录见 [CHANGELOG.md](CHANGELOG.md)，版本操作见 [VERSIONING.md](VERSIONING.md)。
+新版、旧版固件及电脑工具统一在本仓库管理。当前仓库版本为 `v0.4.2`，发布记录见 [CHANGELOG.md](CHANGELOG.md)，版本操作见 [VERSIONING.md](VERSIONING.md)。
 
 | 目录 | 用途 |
 | --- | --- |
