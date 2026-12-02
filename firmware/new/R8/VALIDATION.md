@@ -1,12 +1,12 @@
 # 新版 N16R8 验证记录
 
-2026-12-02：R8 OV3660 照片最高分辨率增加到 FHD（1920×1080），JPEG 接收缓冲调整为 1 MiB。预览仍为 QVGA/Q15，照片默认 Q10；OV2640 的照片尺寸上限保持 UXGA。工程目标为 ESP32-S3-WROOM-1-N16R8，8 MB Octal PSRAM / 80 MHz。
+2026-12-02：R8 OV3660 照片最高分辨率增加到 FHD（1920×1080），JPEG 接收缓冲调整为 1.5 MiB。预览仍为 QVGA/Q15，照片默认 Q10；OV2640 的照片尺寸上限保持 UXGA。工程目标为 ESP32-S3-WROOM-1-N16R8，8 MB Octal PSRAM / 80 MHz。
 
-- 最新应用 BIN：1,035,712 bytes
-- SHA-256：`25CB3C24016C08C91F2B7AFC534A55AB47F92FB0E7F11EE2A215E3E6252FD90C`
-- 构建配置确认 `CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE=1048576`；应用分区余量约 67%
+- 最新应用 BIN：1,035,728 bytes
+- SHA-256：`4EAA7692E3719A8E7B49D9D1F524D0E0A52015549FEAD584162B9B1EEFC0ADEC`
+- 构建配置确认 `CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE=1572864`；应用分区余量约 67%
 - R8 UI 主机测试：1920×1080 设置与保存/恢复通过，R2 上限未改变
 - 模拟器回归：15 项通过；此前 JPEG 预览抽样、照片存储、SD 恢复和 SCCB 主机测试通过
 - R8 ESP-IDF 构建成功
 
-固件位于 `build/n16r8_psram/esp32s3_camera.bin`，仅对应新版 R8 模组。尚未在 OV3660 实板验证；细节复杂的画面可能产生超过 1 MiB 的 JPEG，需实拍检查是否出现帧超限，并确认成片尺寸和 SD 卡写入正常。
+固件位于 `build/n16r8_psram/esp32s3_camera.bin`，仅对应新版 R8 模组。尚未在 OV3660 实板验证；细节复杂的画面仍可能产生超过 1.5 MiB 的 JPEG，需实拍检查是否出现帧超限，并确认成片尺寸和 SD 卡写入正常。
