@@ -18,6 +18,11 @@ menu "Camera board"
         range 10 40
         default 15
 
+    config CAMERA_PREVIEW_JPEG_QUALITY
+        int "Preview JPEG quality (larger is smaller/faster)"
+        range 10 40
+        default 15
+
     config CAMERA_XCLK_MHZ
         int "Camera XCLK (MHz)"
         range 10 20

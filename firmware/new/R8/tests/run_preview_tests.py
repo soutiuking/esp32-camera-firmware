@@ -13,7 +13,8 @@ with tempfile.TemporaryDirectory(prefix='camera-preview-') as directory:
     headers={
         'jpeg_preview.h': '#include <stddef.h>\n#include <stdint.h>\ntypedef int esp_err_t;\n#define ESP_OK 0\n#define ESP_FAIL -1\n#define ESP_ERR_INVALID_SIZE 1\n#define ESP_ERR_NO_MEM 2\n#define ESP_ERR_INVALID_ARG 3\n',
         'board.h': '#define BOARD_LCD_WIDTH 320\n#define BOARD_LCD_HEIGHT 240\n',
-        'display.h': 'esp_err_t display_draw(int,int,int,int,const void *);\n',
+        'display.h': 'esp_err_t display_draw(int,int,int,int,const void *);\nesp_err_t display_draw_native(int,int,int,int,const void *);\n',
+        'sdkconfig.h': '#define CONFIG_CAMERA_LCD_ST7735 1\n',
         'esp_check.h': '#define ESP_LOGW(...) ((void)0)\n',
         'esp_heap_caps.h': '#define MALLOC_CAP_INTERNAL 1\n#define MALLOC_CAP_8BIT 2\n#define MALLOC_CAP_DMA 4\nvoid *heap_caps_malloc(size_t,unsigned);\n',
         'esp32s3/rom/tjpgd.h': 'typedef unsigned UINT;\ntypedef unsigned char BYTE;\ntypedef int JRESULT;\n#define JDR_OK 0\ntypedef struct {UINT left,right,top,bottom;} JRECT;\ntypedef struct {void *device;UINT width,height;} JDEC;\nJRESULT jd_prepare(JDEC *,UINT (*)(JDEC *,BYTE *,UINT),void *,UINT,void *);\nJRESULT jd_decomp(JDEC *,UINT (*)(JDEC *,void *,JRECT *),BYTE);\n',

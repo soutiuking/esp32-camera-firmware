@@ -14,7 +14,7 @@ static int s_quality = CONFIG_CAMERA_JPEG_QUALITY;
 static bool s_photo_mode;
 static bool s_configured_photo;
 static int s_configured_quality = -1;
-enum { PREVIEW_JPEG_QUALITY = 15 };
+enum { PREVIEW_JPEG_QUALITY = CONFIG_CAMERA_PREVIEW_JPEG_QUALITY };
 
 static framesize_t preview_size(void)
 {

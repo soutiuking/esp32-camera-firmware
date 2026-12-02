@@ -22,6 +22,21 @@ esp_err_t display_draw(int x,int y,int w,int h,const void *data)
     }
     return ESP_OK;
 }
+esp_err_t display_draw_native(int x,int y,int w,int h,const void *data)
+{
+    assert(x>=0 && y>=4 && w>0 && h>0 && x+w<=160 && y+h<=124);
+    assert(w*h*2<=4096);
+    if (++calls==fail_at) { return ESP_FAIL; }
+    const unsigned char *src=data;
+    for(int row=0;row<h;++row)for(int col=0;col<w;++col){
+        unsigned value=(unsigned)src[(row*w+col)*2]<<8|src[(row*w+col)*2+1];
+        for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+            size_t pos=(((y-4+row)*2+dy)*320+(x+col)*2+dx)*2;
+            screen[pos]=value>>8;screen[pos+1]=value;
+        }
+    }
+    return ESP_OK;
+}
 JRESULT jd_prepare(JDEC *jd,UINT (*reader)(JDEC *,BYTE *,UINT),void *work,UINT size,void *ctx)
 {
     (void)reader;(void)work;(void)size;
@@ -54,15 +69,24 @@ static void check(unsigned w,unsigned h,unsigned factor,int ox,int oy)
         assert(((unsigned)screen[pos]<<8|screen[pos+1])==expected);
     }
 }
+static void check_native_qvga(void)
+{
+    for(int y=0;y<240;++y)for(int x=0;x<320;++x){
+        unsigned expected=color_at((x/2)*2,(y/2)*2);
+        unsigned pos=(y*320+x)*2;
+        assert(((unsigned)screen[pos]<<8|screen[pos+1])==expected);
+    }
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);assert(jpeg_preview_init()==ESP_OK);
     const unsigned char jpeg[]={255,216,255,217};
     for (int fallback=0;fallback<2;++fallback) {
-        if (fallback) { free(s_band);s_band=NULL; }
+        if (fallback) { free(s_band);s_band=NULL;free(s_native_band);s_native_band=NULL; }
         test_width=320;test_height=240;calls=0;
-        assert(jpeg_preview_draw(jpeg,sizeof(jpeg))==ESP_OK);check(320,240,1,0,0);
-        if (!fallback) { assert(calls<100); } else { assert(calls==300); }
+        assert(jpeg_preview_draw(jpeg,sizeof(jpeg))==ESP_OK);
+        if(!fallback){check_native_qvga();assert(calls==15);}
+        else{check(320,240,1,0,0);assert(calls==300);}
         test_width=160;test_height=120;calls=0;
         assert(jpeg_preview_draw(jpeg,sizeof(jpeg))==ESP_OK);check(160,120,2,0,0);
         test_width=635;test_height=477;calls=0;

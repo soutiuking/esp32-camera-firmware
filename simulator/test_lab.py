@@ -33,12 +33,20 @@ class LabTests(unittest.TestCase):
     def test_persistent_defaults_leds_wifi_resolution(self):
         s=self.lab.state();self.assertEqual((s['led1Percent'],s['led2Percent'],s['wifi'],s['wifiActive']),(20,20,1,1))
         self.setting(0);self.setting(1);self.setting(5);self.setting(6)
-        s=self.lab.state();self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,10,1,30,30))
+        s=self.lab.state();self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,20,1,30,30))
         self.lab.reset();s=self.lab.state()
-        self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,10,1,30,30))
+        self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,20,1,30,30))
         self.assertEqual((s['previewWidth'],s['previewHeight'],s['previewQuality']),(320,240,15))
         self.setting(4);self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
         self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
+        # Previous-version Q15 photo default migrates to the new Q10 default.
+        previous=bytearray((self.lab.data/'settings.bin').read_bytes())
+        previous[2]=2;previous[4]=1
+        checksum=2166136261
+        for value in previous[:16]:checksum=((checksum^value)*16777619)&0xffffffff
+        previous[16:20]=checksum.to_bytes(4,'little')
+        (self.lab.data/'settings.bin').write_bytes(previous)
+        self.lab.reset();self.assertEqual(self.lab.state()['quality'],10)
         # A valid previous-version NVS record with wifi=0 migrates to enabled.
         legacy=bytearray((self.lab.data/'settings.bin').read_bytes())
         legacy[2]=1;legacy[7]=0
@@ -56,7 +64,7 @@ class LabTests(unittest.TestCase):
         bytes_=bytearray((self.lab.data/'settings.bin').read_bytes());bytes_[8]^=1
         (self.lab.data/'settings.bin').write_bytes(bytes_)
         self.lab.reset();s=self.lab.state()
-        self.assertEqual((s['width'],s['led1Percent'],s['led2Percent'],s['wifi'],s['wifiActive']),(320,20,20,1,1))
+        self.assertEqual((s['width'],s['quality'],s['led1Percent'],s['led2Percent'],s['wifi'],s['wifiActive']),(320,10,20,20,1,1))
 
     def test_pixel_parity_full_frame_and_firmware_strips(self):
         for target in ['live','settings','wifi','menu']:
@@ -180,7 +188,7 @@ class LabTests(unittest.TestCase):
         self.assertEqual(self.key(3)["page"],3)
         self.assertEqual(self.key(4)["width"],640)
         self.key(3);self.key(4)
-        self.assertEqual(self.lab.state()["quality"],10)
+        self.assertEqual(self.lab.state()["quality"],20)
         self.key(1)
         self.assertEqual(self.key(4)["busy"],1)
         self.assertEqual(self.finish()["number"],1)

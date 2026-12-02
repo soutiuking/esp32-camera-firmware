@@ -23,8 +23,10 @@
 static const char *TAG = "camera_app";
 static QueueHandle_t s_keys;
 static SemaphoreHandle_t s_ui_lock;
+static SemaphoreHandle_t s_camera_lock, s_lcd_lock;
 static ui_model_t s_ui;
 static SemaphoreHandle_t s_storage;
+static volatile bool s_preview_paused;
 static bool s_settings_pending;
 static uint32_t s_settings_changed;
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -72,7 +74,9 @@ static void draw_ui(void)
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     ui_tick(&s_ui, now_ms()); snapshot = s_ui;
     xSemaphoreGive(s_ui_lock);
+    xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
     esp_err_t error = ui_display_draw(&snapshot, now_ms());
+    xSemaphoreGive(s_lcd_lock);
     if (error != ESP_OK) { ESP_LOGW(TAG, "UI: %s", esp_err_to_name(error)); }
 }
 
@@ -82,7 +86,9 @@ static void load_photo(void)
     if (!item) { return; }
     unsigned width = 0, height = 0;
     xSemaphoreTake(s_storage,portMAX_DELAY);
+    xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
     esp_err_t error = jpeg_preview_file(item->path, &width, &height);
+    xSemaphoreGive(s_lcd_lock);
     xSemaphoreGive(s_storage);
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     s_ui.photo = item->info;
@@ -108,6 +114,8 @@ static void gallery(void)
 
 static void take_photo(void)
 {
+    s_preview_paused=true;
+    xSemaphoreTake(s_camera_lock,portMAX_DELAY);
     draw_ui();
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t status=s_ui;xSemaphoreGive(s_ui_lock);
     web_service_publish(&status);
@@ -129,12 +137,17 @@ static void take_photo(void)
     camera_service_return(frame);
     if (!failure && s_ui.review) {
         unsigned w, h;
-        if (jpeg_preview_file(saved.path, &w, &h) != ESP_OK) { ESP_LOGW(TAG, "Saved photo review failed"); }
+        xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
+        esp_err_t review_error=jpeg_preview_file(saved.path,&w,&h);
+        xSemaphoreGive(s_lcd_lock);
+        if (review_error!=ESP_OK) { ESP_LOGW(TAG, "Saved photo review failed"); }
     }
 restore:
     error = camera_service_photo_mode(false);
     if (error != ESP_OK) { ESP_LOGW(TAG, "Preview restore: %s", esp_err_to_name(error)); }
 finish:
+    xSemaphoreGive(s_camera_lock);
+    s_preview_paused=false;
     xSemaphoreGive(s_storage);
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     ui_capture_result(&s_ui, failure, saved.session, saved.photo, now_ms());
@@ -145,6 +158,80 @@ finish:
     web_service_publish(&status);
     vTaskDelay(pdMS_TO_TICKS(!failure && s_ui.review ? 1000 : 350));
     xQueueReset(s_keys);
+}
+
+static void camera_preview_task(void *arg)
+{
+    (void)arg;
+    uint32_t retry_at=now_ms(),stats_at=retry_at;
+    unsigned displayed=0,failures=0;
+    for (;;) {
+        ui_model_t snapshot;
+        xSemaphoreTake(s_ui_lock,portMAX_DELAY);snapshot=s_ui;xSemaphoreGive(s_ui_lock);
+        if (s_preview_paused || snapshot.page!=UI_LIVE || snapshot.busy) {
+            vTaskDelay(pdMS_TO_TICKS(3));
+            continue;
+        }
+        if (!snapshot.camera) {
+            uint32_t now=now_ms();
+            if ((uint32_t)(now-retry_at)<2000) { vTaskDelay(pdMS_TO_TICKS(10));continue; }
+            retry_at=now;
+            xSemaphoreTake(s_camera_lock,portMAX_DELAY);
+            bool ready=camera_service_init()==ESP_OK;
+            int sensor_id=5640;
+            sensor_t *sensor=ready?esp_camera_sensor_get():NULL;
+            if (sensor) { sensor_id=sensor->id.PID==OV5640_PID?5640:sensor->id.PID==OV3660_PID?3660:2640; }
+            xSemaphoreGive(s_camera_lock);
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            s_ui.camera=ready;s_ui.error=ready?UI_ERR_NONE:UI_ERR_CAMERA;if(ready){s_ui.sensor=sensor_id;}
+            snapshot=s_ui;
+            xSemaphoreGive(s_ui_lock);
+            draw_ui();web_service_publish(&snapshot);
+            continue;
+        }
+        xSemaphoreTake(s_camera_lock,portMAX_DELAY);
+        camera_fb_t *frame=camera_service_get();
+        if (frame) {
+            xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            bool live=s_ui.page==UI_LIVE&&!s_ui.busy&&!s_preview_paused;
+            xSemaphoreGive(s_ui_lock);
+            esp_err_t draw_error=live?jpeg_preview_draw(frame->buf,frame->len):ESP_ERR_INVALID_STATE;
+            xSemaphoreGive(s_lcd_lock);
+            if(live){web_service_preview(frame->buf,frame->len);}
+            camera_service_return(frame);
+            if (!live) { failures=0; }
+            else if (draw_error==ESP_OK) { ++displayed;failures=0; }
+            else if (++failures>=3) {
+                failures=0;
+                xSemaphoreGive(s_camera_lock);
+                xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=0;s_ui.error=UI_ERR_CAMERA;snapshot=s_ui;xSemaphoreGive(s_ui_lock);
+                draw_ui();web_service_publish(&snapshot);
+                continue;
+            }
+        } else if (++failures>=3) {
+            failures=0;
+            xSemaphoreGive(s_camera_lock);
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=0;s_ui.error=UI_ERR_CAMERA;snapshot=s_ui;xSemaphoreGive(s_ui_lock);
+            draw_ui();web_service_publish(&snapshot);
+            continue;
+        }
+        xSemaphoreGive(s_camera_lock);
+        uint32_t now=now_ms();
+        if ((uint32_t)(now-stats_at)>=5000) {
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            s_ui.fps10=(int)(displayed*10000.0/(uint32_t)(now-stats_at));
+            snapshot=s_ui;
+            xSemaphoreGive(s_ui_lock);
+            ESP_LOGI(TAG,"Preview display %.1f fps; internal=%u PSRAM=%u; page=%d",
+                     displayed*1000.0/(uint32_t)(now-stats_at),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),snapshot.page);
+            displayed=0;stats_at=now;
+            draw_ui();web_service_publish(&snapshot);
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
 }
 
 static void apply_settings(void)
@@ -234,9 +321,10 @@ void app_main(void)
 #endif
     ESP_ERROR_CHECK(jpeg_preview_init());
     s_ui_lock = xSemaphoreCreateMutex();
+    s_camera_lock = xSemaphoreCreateMutex();s_lcd_lock=xSemaphoreCreateMutex();
     s_storage = xSemaphoreCreateMutex();
     s_keys = xQueueCreate(4, sizeof(uint8_t));
-    ESP_ERROR_CHECK(s_ui_lock && s_keys && s_storage ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(s_ui_lock && s_camera_lock && s_lcd_lock && s_keys && s_storage ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(web_service_init(s_storage));
 #if CONFIG_CAMERA_BOARD_N16R2_PSRAM
     ui_init(&s_ui, 1);
@@ -256,6 +344,8 @@ void app_main(void)
     camera_service_settings(s_ui.resolution, ui_jpeg_quality(&s_ui));
     ESP_ERROR_CHECK(ui_display_startup("CAMERA..."));
     bool camera_ok = camera_service_init() == ESP_OK;
+    sensor_t *initial_sensor=camera_ok?esp_camera_sensor_get():NULL;
+    if(initial_sensor){s_ui.sensor=initial_sensor->id.PID==OV5640_PID?5640:initial_sensor->id.PID==OV3660_PID?3660:2640;}
     // Show the first valid camera frame before SD mounting or Wi-Fi startup.
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
     if (camera_ok) {
@@ -275,16 +365,11 @@ void app_main(void)
     ESP_LOGI(TAG, "After SD mount: K1 GPIO14=%d; input configuration follows", gpio_get_level(BOARD_KEY1));
     gpio_dump_io_configuration(stdout, 1ULL << BOARD_KEY1);
     apply_settings();
-    uint32_t retry_at = now_ms(), stats_at = retry_at;
-    unsigned frames = 0, failures = 0;
+    ESP_ERROR_CHECK(xTaskCreate(camera_preview_task,"camera_preview",8192,NULL,5,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     bool dirty = true;
     for (;;) {
         uint32_t now = now_ms();
         xSemaphoreTake(s_ui_lock, portMAX_DELAY);
-        s_ui.camera = camera_ok;
-        sensor_t *sensor = camera_ok ? esp_camera_sensor_get() : NULL;
-        if (sensor) { s_ui.sensor = sensor->id.PID == OV5640_PID ? 5640 : sensor->id.PID == OV3660_PID ? 3660 : 2640; }
-        if (!camera_ok) { s_ui.error = UI_ERR_CAMERA; }
         int had_notice = s_ui.notice;
         ui_tick(&s_ui, now);
         dirty |= had_notice != s_ui.notice;
@@ -312,40 +397,10 @@ void app_main(void)
             }
             dirty = true;
         }
-        if (s_ui.page == UI_LIVE && camera_ok) {
-            camera_fb_t *frame = camera_service_get();
-            if (frame) {
-                esp_err_t error = jpeg_preview_draw(frame->buf, frame->len);
-                web_service_preview(frame->buf,frame->len);
-                camera_service_return(frame);
-                if (error == ESP_OK) { ++frames; }
-                failures = 0; dirty = true;
-            } else if (++failures >= 3) { camera_ok = false; failures = 0; }
-        } else if (!camera_ok && s_ui.page == UI_LIVE && (uint32_t)(now - retry_at) >= 2000) {
-            retry_at = now;
-            camera_ok = camera_service_init() == ESP_OK;
-            xSemaphoreTake(s_ui_lock, portMAX_DELAY);
-            s_ui.camera = camera_ok; s_ui.error = camera_ok ? UI_ERR_NONE : UI_ERR_CAMERA;
-            xSemaphoreGive(s_ui_lock);
-            dirty = true;
-        }
         if (dirty) { draw_ui(); dirty = false; }
         now = now_ms(); // Capturing / decoding may have crossed a statistics boundary.
         if (s_settings_pending && (uint32_t)(now-s_settings_changed)>=700) {
             commit_settings();dirty=true;
-        }
-        if ((uint32_t)(now - stats_at) >= 5000) {
-            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
-            s_ui.fps10=(int)(frames*10000.0/(uint32_t)(now-stats_at));
-            xSemaphoreGive(s_ui_lock);
-            ESP_LOGI(TAG, "Preview %.1f fps; internal=%u PSRAM=%u; page=%d; shutter=K4/GPIO48",
-                     frames * 1000.0 / (uint32_t)(now - stats_at),
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), s_ui.page);
-            ESP_LOGI(TAG, "Keys raw (released=1): K1/GPIO14=%d K2/GPIO21=%d K3/GPIO47=%d K4/GPIO48=%d",
-                     gpio_get_level(BOARD_KEY1), gpio_get_level(BOARD_KEY2),
-                     gpio_get_level(BOARD_KEY3), gpio_get_level(BOARD_KEY4));
-            frames = 0; stats_at = now;
         }
         xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t status=s_ui;xSemaphoreGive(s_ui_lock);
         web_service_publish(&status);

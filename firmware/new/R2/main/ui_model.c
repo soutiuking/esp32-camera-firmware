@@ -7,7 +7,7 @@ void ui_init(ui_model_t *ui, int profile)
     memset(ui, 0, sizeof(*ui));
     ui->profile = profile;
     ui->sensor = 5640;
-    ui->quality = 1;
+    ui->quality = 2;
     ui->grid = 0;
     ui->review = 1;
     ui->wifi = 1;
@@ -101,7 +101,7 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
 void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES])
 {
     memset(output, 0, UI_SETTINGS_BYTES);
-    output[0] = 'S'; output[1] = '3'; output[2] = 2;
+    output[0] = 'S'; output[1] = '3'; output[2] = 3;
     output[3] = ui->resolution; output[4] = ui->quality;
     output[5] = ui->grid; output[6] = ui->review; output[7] = ui->wifi;
     output[8] = ui->led1_percent; output[9] = ui->led2_percent;
@@ -113,14 +113,15 @@ void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES])
 bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
 {
     if (size != UI_SETTINGS_BYTES || data[0] != 'S' || data[1] != '3' ||
-        (data[2] != 1 && data[2] != 2) ||
+        (data[2] < 1 || data[2] > 3) ||
         data[3] > 3 || data[4] > 2 || data[5] > 1 || data[6] > 1 || data[7] > 1 ||
         data[8] > 100 || data[9] > 100) { return false; }
     uint32_t checksum = 2166136261U, stored = 0;
     for (int i = 0; i < 16; ++i) { checksum = (checksum ^ data[i]) * 16777619U; }
     for (int i = 0; i < 4; ++i) { stored |= (uint32_t)data[16 + i] << (i * 8); }
     if (stored != checksum) { return false; }
-    ui->resolution = data[3] > ui->max_resolution ? 0 : data[3]; ui->quality = data[4];
+    ui->resolution = data[3] > ui->max_resolution ? 0 : data[3];
+    ui->quality = data[2] < 3 && data[4] == 1 ? 2 : data[4];
     ui->grid = data[5]; ui->review = data[6];
     // Version 1 predates the new default-on policy. Migrate old records so
     // firmware upgrades do not silently keep Wi-Fi disabled from stale NVS.

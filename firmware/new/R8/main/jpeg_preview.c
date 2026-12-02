@@ -5,22 +5,27 @@
 #include <stdio.h>
 #include "esp_check.h"
 #include "esp_heap_caps.h"
+#include "sdkconfig.h"
+#include <stdbool.h>
 #include "esp32s3/rom/tjpgd.h"
 
 static const char *TAG = "jpeg_preview";
 static void *s_workspace;
 static uint8_t *s_tile;
 static uint8_t *s_band;
+static uint8_t *s_native_band;
 
 typedef struct {
     const uint8_t *jpeg;
     size_t size;
     size_t offset;
     unsigned enlarge;
+    bool native;
     esp_err_t error;
     FILE *file;
     int origin_x, origin_y;
     unsigned image_width;
+    unsigned source_width;
 } decode_context_t;
 
 static UINT read_jpeg(JDEC *decoder, BYTE *buffer, UINT requested)
@@ -47,6 +52,25 @@ static UINT draw_jpeg_tile(JDEC *decoder, void *bitmap, JRECT *rect)
     unsigned h = rect->bottom - rect->top + 1;
     unsigned factor = ctx->enlarge;
     unsigned out_w = w * factor, out_h = h * factor;
+#if CONFIG_CAMERA_LCD_ST7735
+    if (ctx->native) {
+        unsigned native_w=w/2,native_h=h/2;
+        if (!native_w || !native_h || (rect->left&1) || (rect->top&1)) {
+            ctx->error=ESP_ERR_INVALID_SIZE;return 0;
+        }
+        for (unsigned y=0;y<native_h;++y) {
+            for (unsigned x=0;x<native_w;++x) {
+                const uint8_t *p=rgb+(((y*2)*w+x*2)*3);
+                uint16_t color=((p[0]&0xf8)<<8)|((p[1]&0xfc)<<3)|(p[2]>>3);
+                size_t pos=((size_t)y*160+rect->left/2+x)*2;
+                s_native_band[pos]=color>>8;s_native_band[pos+1]=color&0xff;
+            }
+        }
+        if (rect->right+1<ctx->source_width) { return 1; }
+        ctx->error=display_draw_native(0,4+rect->top/2,160,native_h,s_native_band);
+        return ctx->error==ESP_OK;
+    }
+#endif
     if (w > 16 || h > 16 || out_w * out_h * 2 > 2048) {
         ctx->error = ESP_ERR_INVALID_SIZE;
         return 0;
@@ -89,6 +113,7 @@ esp_err_t jpeg_preview_init(void)
     // Optional 20 KiB stripe improves SPI efficiency; fall back to small tiles
     // if contiguous internal memory is tight, especially on the R8 profile.
     s_band = heap_caps_malloc(320*32*2,MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    s_native_band=heap_caps_malloc(160*8*2,MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA);
     return s_workspace && s_tile ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
@@ -99,6 +124,7 @@ esp_err_t jpeg_preview_draw(const uint8_t *jpeg, size_t size)
     }
     decode_context_t ctx = {0};
     ctx.jpeg=jpeg;ctx.size=size;
+    ctx.source_width=0;
     JDEC decoder = {0};
     JRESULT result = jd_prepare(&decoder, read_jpeg, s_workspace, 4096, &ctx);
     if (result != JDR_OK) {
@@ -109,10 +135,14 @@ esp_err_t jpeg_preview_draw(const uint8_t *jpeg, size_t size)
         ctx.enlarge = 2;
     } else if (decoder.width == BOARD_LCD_WIDTH && decoder.height == BOARD_LCD_HEIGHT) {
         ctx.enlarge = 1;
+#if CONFIG_CAMERA_LCD_ST7735
+        ctx.native=s_native_band!=NULL;
+#endif
     } else {
         ESP_LOGW(TAG, "Unexpected preview size %ux%u", decoder.width, decoder.height);
         return ESP_ERR_INVALID_SIZE;
     }
+    ctx.source_width=decoder.width;
     ctx.image_width=decoder.width*ctx.enlarge;
     // ROM code runs on the CPU; this is not a JPEG hardware peripheral.
     result = jd_decomp(&decoder, draw_jpeg_tile, 0);
