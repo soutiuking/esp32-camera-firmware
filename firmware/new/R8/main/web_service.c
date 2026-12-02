@@ -1,6 +1,7 @@
 #include "web_service.h"
 #include "photo_access.h"
 #include "photo_store.h"
+#include "display.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,10 +13,12 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "cJSON.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 static const char *TAG="camera_web";
 static SemaphoreHandle_t s_storage, s_status_lock, s_preview_lock, s_preview_done;
+static QueueHandle_t s_keys;
 static ui_model_t s_status;
 static httpd_handle_t s_http, s_stream_http;
 static bool s_initialized, s_active;
@@ -50,6 +53,34 @@ static esp_err_t state_handler(httpd_req_t *r)
     if (len<0 || len>=sizeof(json)) { return ESP_FAIL; }
     httpd_resp_set_type(r,"application/json");httpd_resp_set_hdr(r,"Cache-Control","no-store");
     return httpd_resp_send(r,json,len);
+}
+static esp_err_t key_handler(httpd_req_t *r)
+{
+    if (!s_active) { return unavailable(r,"Wi-Fi disabled"); }
+    if (r->content_len < 2 || r->content_len > 64) {
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid request size");
+    }
+    char body[65];
+    size_t total=0;
+    while (total<r->content_len) {
+        int received=httpd_req_recv(r,body+total,r->content_len-total);
+        if (received<=0) { return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Incomplete request"); }
+        total+=(size_t)received;
+    }
+    body[total]='\0';
+    cJSON *json=cJSON_Parse(body);
+    cJSON *item=json?cJSON_GetObjectItemCaseSensitive(json,"key"):NULL;
+    if (!cJSON_IsNumber(item) || item->valuedouble != item->valueint || item->valueint < 1 || item->valueint > 4) {
+        cJSON_Delete(json);
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"key must be 1..4");
+    }
+    uint8_t key=(uint8_t)(item->valueint-1);
+    cJSON_Delete(json);
+    xSemaphoreTake(s_status_lock,portMAX_DELAY);bool busy=s_status.busy;xSemaphoreGive(s_status_lock);
+    if (busy || xQueueSend(s_keys,&key,0)!=pdTRUE) { return unavailable(r,busy?"Camera busy":"Key queue full"); }
+    httpd_resp_set_status(r,"202 Accepted");
+    httpd_resp_set_type(r,"application/json");
+    return httpd_resp_sendstr(r,"{\"queued\":true}");
 }
 static esp_err_t photos_handler(httpd_req_t *r)
 {
@@ -146,6 +177,45 @@ static esp_err_t preview_handler(httpd_req_t *r)
     esp_err_t result=s_preview_size ? httpd_resp_send(r,(const char *)s_preview,s_preview_size) : unavailable(r,"Preview frame too large");
     xSemaphoreGive(s_preview_lock);return result;
 }
+static esp_err_t screen_handler(httpd_req_t *r)
+{
+    const size_t capacity=320*240*2;
+    uint8_t *pixels=heap_caps_malloc(capacity,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if (!pixels) { return unavailable(r,"Low memory"); }
+    size_t bytes=0;int width=0,height=0;
+    esp_err_t error=display_snapshot_copy(pixels,capacity,&bytes,&width,&height);
+    if (error!=ESP_OK) { free(pixels);return unavailable(r,"LCD mirror unavailable"); }
+    char dimension[12];
+    httpd_resp_set_type(r,"application/octet-stream");
+    httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    snprintf(dimension,sizeof(dimension),"%d",width);
+    httpd_resp_set_hdr(r,"X-Screen-Width",dimension);
+    snprintf(dimension,sizeof(dimension),"%d",height);
+    httpd_resp_set_hdr(r,"X-Screen-Height",dimension);
+#if CONFIG_CAMERA_LCD_BGR
+    httpd_resp_set_hdr(r,"X-Screen-BGR","1");
+#else
+    httpd_resp_set_hdr(r,"X-Screen-BGR","0");
+#endif
+#if CONFIG_CAMERA_LCD_INVERT
+    httpd_resp_set_hdr(r,"X-Screen-Invert","1");
+#else
+    httpd_resp_set_hdr(r,"X-Screen-Invert","0");
+#endif
+#if CONFIG_CAMERA_LCD_MIRROR_X
+    httpd_resp_set_hdr(r,"X-Screen-Mirror-X","1");
+#else
+    httpd_resp_set_hdr(r,"X-Screen-Mirror-X","0");
+#endif
+#if CONFIG_CAMERA_LCD_MIRROR_Y
+    httpd_resp_set_hdr(r,"X-Screen-Mirror-Y","1");
+#else
+    httpd_resp_set_hdr(r,"X-Screen-Mirror-Y","0");
+#endif
+    error=httpd_resp_send(r,(const char *)pixels,bytes);
+    free(pixels);
+    return error;
+}
 static esp_err_t stream_handler(httpd_req_t *r)
 {
     if (!s_active) { return unavailable(r,"Wi-Fi disabled"); }
@@ -186,11 +256,11 @@ static esp_err_t stream_handler(httpd_req_t *r)
     if (result==ESP_OK) { httpd_resp_send_chunk(r,NULL,0); }
     return result;
 }
-esp_err_t web_service_init(SemaphoreHandle_t storage_lock)
+esp_err_t web_service_init(SemaphoreHandle_t storage_lock, QueueHandle_t key_queue)
 {
-    s_storage=storage_lock;
+    s_storage=storage_lock;s_keys=key_queue;
     s_status_lock=xSemaphoreCreateMutex();s_preview_lock=xSemaphoreCreateMutex();s_preview_done=xSemaphoreCreateBinary();
-    return s_storage && s_status_lock && s_preview_lock && s_preview_done ? ESP_OK : ESP_ERR_NO_MEM;
+    return s_storage && s_keys && s_status_lock && s_preview_lock && s_preview_done ? ESP_OK : ESP_ERR_NO_MEM;
 }
 void web_service_publish(const ui_model_t *ui)
 {
@@ -229,14 +299,16 @@ esp_err_t web_service_wifi(bool enabled)
     if ((error=esp_wifi_set_storage(WIFI_STORAGE_RAM))!=ESP_OK ||
         (error=esp_wifi_set_mode(WIFI_MODE_AP))!=ESP_OK ||
         (error=esp_wifi_set_config(WIFI_IF_AP,&ap))!=ESP_OK || (error=esp_wifi_start())!=ESP_OK) { goto fail; }
-    httpd_config_t http=HTTPD_DEFAULT_CONFIG();http.stack_size=8192;http.max_uri_handlers=8;
+    httpd_config_t http=HTTPD_DEFAULT_CONFIG();http.stack_size=8192;http.max_uri_handlers=10;
     http.max_open_sockets=3;http.lru_purge_enable=true;http.send_wait_timeout=4;http.recv_wait_timeout=4;
     error=httpd_start(&s_http,&http);if (error!=ESP_OK) { goto fail; }
     const httpd_uri_t handlers[]={
         {.uri="/",.method=HTTP_GET,.handler=asset},{.uri="/style.css",.method=HTTP_GET,.handler=asset},
         {.uri="/app.js",.method=HTTP_GET,.handler=asset},{.uri="/api/state",.method=HTTP_GET,.handler=state_handler},
+        {.uri="/api/key",.method=HTTP_POST,.handler=key_handler},
         {.uri="/api/photos",.method=HTTP_GET,.handler=photos_handler},{.uri="/api/photo",.method=HTTP_GET,.handler=photo_handler},
         {.uri="/api/preview.jpg",.method=HTTP_GET,.handler=preview_handler},
+        {.uri="/api/screen.raw",.method=HTTP_GET,.handler=screen_handler},
     };
     for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i) {
         error=httpd_register_uri_handler(s_http,&handlers[i]);if (error!=ESP_OK) { goto fail; }

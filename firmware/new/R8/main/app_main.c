@@ -334,7 +334,7 @@ void app_main(void)
     s_storage = xSemaphoreCreateMutex();
     s_keys = xQueueCreate(4, sizeof(uint8_t));
     ESP_ERROR_CHECK(s_ui_lock && s_camera_lock && s_lcd_lock && s_keys && s_storage ? ESP_OK : ESP_ERR_NO_MEM);
-    ESP_ERROR_CHECK(web_service_init(s_storage));
+    ESP_ERROR_CHECK(web_service_init(s_storage,s_keys));
 #if CONFIG_CAMERA_BOARD_N16R2_PSRAM
     ui_init(&s_ui, 1);
 #else

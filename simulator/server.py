@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ctypes as C
 from io import BytesIO
+import ipaddress
 import json
 import math
 import os
@@ -11,7 +12,9 @@ import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse, parse_qs, urlencode
+from urllib.request import Request, urlopen
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -20,6 +23,38 @@ from build_native import build, FIRMWARE
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("LOCALAPPDATA", str(ROOT.parent / "tmp"))) / "esp32-camera-lab/data"
 PAGES = ["取景", "功能菜单", "照片回看", "拍摄设置", "设备信息"]
+
+def normalize_camera_url(value):
+    value=value.strip()
+    if not value:return None
+    if "://" not in value:value="http://"+value
+    parsed=urlparse(value)
+    if parsed.scheme!="http" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in ("","/") or parsed.query or parsed.fragment:
+        raise ValueError("请输入相机的 HTTP 地址，例如 http://192.168.4.1")
+    try:
+        if parsed.port is not None and not 1<=parsed.port<=65535:raise ValueError
+    except ValueError:
+        raise ValueError("相机地址端口无效")
+    try:address=ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        if not parsed.hostname.lower().endswith(".local"):
+            raise ValueError("请使用相机热点的局域网 IP 地址")
+    else:
+        if not (address.is_private or address.is_loopback):
+            raise ValueError("请连接相机热点，并使用局域网内的相机地址")
+    return f"http://{parsed.netloc}"
+
+def remote_call(base,path,method="GET",body=None,timeout=4):
+    headers={"Cache-Control":"no-cache"}
+    if body is not None:headers["Content-Type"]="application/json"
+    request=Request(base+path,data=body,headers=headers,method=method)
+    try:
+        with urlopen(request,timeout=timeout) as response:
+            return response.status,response.headers,response.read()
+    except HTTPError as error:
+        return error.code,error.headers,error.read(4096)
+    except (URLError,TimeoutError,OSError) as error:
+        return 502,None,str(error).encode("utf-8","replace")
 
 def fit_photo(image):
     # Match the ROM decoder's 1, 1/2, 1/4, 1/8 scaling and centered letterbox.
@@ -298,8 +333,81 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'")
         self.end_headers();self.wfile.write(content)
+    def remote_base(self):
+        with self.server.remote_lock:return self.server.remote_base
+    def remote_response(self,path,method="GET",body=None,timeout=4):
+        base=self.remote_base()
+        if not base:return 409,None,b"Connect to the camera first"
+        return remote_call(base,path,method,body,timeout)
+    def remote_state(self):
+        status,headers,content=self.remote_response("/api/state")
+        if status!=200:return self.send(status,content,"text/plain; charset=utf-8")
+        try:
+            state=json.loads(content)
+            state.update({"remote":True,"remoteBase":self.remote_base(),
+                          "pageName":PAGES[state["page"]] if 0<=state.get("page",-1)<len(PAGES) else "相机"})
+            return self.send(200,json.dumps(state,ensure_ascii=False).encode(),"application/json; charset=utf-8")
+        except (ValueError,KeyError,TypeError):
+            return self.send(502,b"Invalid camera state response","text/plain")
+    def remote_stream(self):
+        base=self.remote_base()
+        if not base:return self.send(409,b"Connect to the camera first","text/plain")
+        parsed=urlparse(base);port=(parsed.port or 80)+1
+        host=f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+        stream_url=f"http://{host}:{port}/api/stream.mjpg"
+        try:
+            with urlopen(Request(stream_url,headers={"Cache-Control":"no-cache"}),timeout=10) as upstream:
+                if upstream.status!=200:return self.send(upstream.status,upstream.read(4096),"text/plain")
+                self.send_response(200)
+                self.send_header("Content-Type",upstream.headers.get("Content-Type","multipart/x-mixed-replace;boundary=frame"))
+                self.send_header("Cache-Control","no-store, no-cache")
+                self.send_header("Connection","close")
+                self.end_headers();self.close_connection=True
+                while True:
+                    chunk=upstream.read1(8192)
+                    if not chunk:break
+                    self.wfile.write(chunk);self.wfile.flush()
+        except (HTTPError,URLError,TimeoutError,OSError,BrokenPipeError,ConnectionError):
+            pass
     def do_GET(self):
         parsed=urlparse(self.path);path=parsed.path;query=parse_qs(parsed.query)
+        if path=="/api/remote/state":return self.remote_state()
+        if path=="/api/remote/stream.mjpg":return self.remote_stream()
+        if path=="/api/remote/photos":
+            before=query.get("before",[""])[0]
+            if before and not re.fullmatch(r"SESSION_\d{6}/IMG_\d{6}_\d{6}\.JPG",before):
+                return self.send(400,b"Invalid photo cursor","text/plain")
+            upstream_path="/api/photos"+("?"+urlencode({"before":before},safe="/") if before else "")
+            status,headers,content=self.remote_response(upstream_path)
+            return self.send(status,content,headers.get("Content-Type","application/json") if headers else "text/plain")
+        if path=="/api/remote/photo":
+            photo_id=query.get("id",[""])[0]
+            if not re.fullmatch(r"SESSION_\d{6}/IMG_\d{6}_\d{6}\.JPG",photo_id):
+                return self.send(400,b"Invalid photo ID","text/plain")
+            download=query.get("download",[""])[0]=="1"
+            upstream_path="/api/photo?"+urlencode({"id":photo_id,"download":"1" if download else "0"},safe="/")
+            status,headers,content=self.remote_response(upstream_path,timeout=10)
+            extra={"Content-Disposition":f'attachment; filename="{photo_id.rsplit("/",1)[-1]}"'} if download and status==200 else None
+            return self.send(status,content,headers.get("Content-Type","image/jpeg") if headers else "text/plain",extra)
+        if path=="/api/remote/screen.png":
+            status,headers,content=self.remote_response("/api/screen.raw")
+            if status!=200:return self.send(status,content,"text/plain")
+            try:
+                width=int(headers.get("X-Screen-Width","0"));height=int(headers.get("X-Screen-Height","0"))
+                if not (1<=width<=320 and 1<=height<=240) or len(content)!=width*height*2:raise ValueError("Invalid LCD frame")
+                pixels=np.frombuffer(content,dtype=">u2").astype(np.uint16)
+                red=(((pixels>>11)&31)*255//31).astype(np.uint8)
+                green=(((pixels>>5)&63)*255//63).astype(np.uint8)
+                blue=((pixels&31)*255//31).astype(np.uint8)
+                if headers.get("X-Screen-BGR")=="1":red,blue=blue,red
+                rgb=np.stack((red,green,blue),axis=-1).reshape(height,width,3)
+                if headers.get("X-Screen-Invert")=="1":rgb=255-rgb
+                if headers.get("X-Screen-Mirror-X")=="1":rgb=np.flip(rgb,axis=1)
+                if headers.get("X-Screen-Mirror-Y")=="1":rgb=np.flip(rgb,axis=0)
+                output=BytesIO();Image.fromarray(rgb).save(output,"PNG")
+                return self.send(200,output.getvalue(),"image/png")
+            except (ValueError,TypeError,KeyError) as error:
+                return self.send(502,str(error).encode(),"text/plain")
         with self.server.lab.lock:
             if path=="/api/state":return self.send(200,json.dumps(self.server.lab.state(),ensure_ascii=False).encode(),"application/json; charset=utf-8")
             if path=="/frame.png":
@@ -342,12 +450,30 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if 0<length<=4096:self.rfile.read(length)
             return self.send(403,b"Origin rejected","text/plain")
-        if self.path!="/api/command":return self.send(404,b"Not found","text/plain")
+        parsed=urlparse(self.path)
         try:
             size=int(self.headers.get("Content-Length","0"))
             if not 0<size<=4096:raise ValueError("Invalid request size")
-            data=json.loads(self.rfile.read(size))
+            body=self.rfile.read(size)
+            data=json.loads(body)
             if not isinstance(data,dict):raise ValueError("Expected a JSON object")
+            if parsed.path=="/api/remote/connect":
+                target=normalize_camera_url(str(data.get("url","")))
+                if not target:raise ValueError("Enter the camera address")
+                status,headers,content=remote_call(target,"/api/state")
+                if status!=200:return self.send(502,content,"text/plain")
+                with self.server.remote_lock:self.server.remote_base=target
+                return self.remote_state()
+            if parsed.path=="/api/remote/disconnect":
+                with self.server.remote_lock:self.server.remote_base=None
+                return self.send(200,b'{"disconnected":true}',"application/json")
+            if parsed.path=="/api/remote/key":
+                key=data.get("key")
+                if type(key) is not int or key not in (1,2,3,4):raise ValueError("key must be 1..4")
+                status,headers,content=self.remote_response("/api/key","POST",json.dumps({"key":key}).encode())
+                kind=headers.get("Content-Type","application/json") if headers else "text/plain"
+                return self.send(status,content,kind)
+            if parsed.path!="/api/command":return self.send(404,b"Not found","text/plain")
             with self.server.lab.lock:result=self.server.lab.command(data)
             return self.send(200,json.dumps(result,ensure_ascii=False).encode(),"application/json; charset=utf-8")
         except (ValueError,KeyError,TypeError) as error:
@@ -358,6 +484,7 @@ def main():
     parser.add_argument("--data",type=Path,default=DATA);args=parser.parse_args()
     lab=Lab(args.data)
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler);server.lab=lab
+    server.remote_base=None;server.remote_lock=threading.Lock()
     print(f"Camera UI Lab: http://127.0.0.1:{args.port}",flush=True)
     print(f"Virtual card: {lab.card_root}",flush=True)
     try:server.serve_forever()

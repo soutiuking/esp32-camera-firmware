@@ -2,6 +2,7 @@
 import json
 import ctypes as C
 import numpy as np
+import struct
 from io import BytesIO
 from pathlib import Path
 import tempfile
@@ -12,6 +13,7 @@ from server import Lab, Handler
 import threading
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
+from urllib.parse import quote
 from urllib.error import HTTPError
 
 class LabTests(unittest.TestCase):
@@ -281,5 +283,57 @@ class LabTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as caught:urlopen(request,timeout=2)
             self.assertEqual(caught.exception.code,403)
         finally:service.shutdown();service.server_close();thread.join()
+
+    def test_wifi_host_connect_screen_photos_and_remote_keys(self):
+        pressed=[]
+        photo_id='SESSION_000001/IMG_000001_000001.JPG'
+        from http.server import BaseHTTPRequestHandler
+        class Camera(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_GET(self):
+                if self.path=='/api/state':
+                    content=json.dumps({"page":0,"sensor":3660,"card":1,"camera":1,"busy":0,"error":0,
+                        "width":1920,"height":1080,"quality":10,"session":1,"number":7,"led1":1,"led2":0,
+                        "fps":12.5,"wifiActive":1}).encode()
+                    self.send_response(200);self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
+                elif self.path=='/api/screen.raw':
+                    content=struct.pack(">4H",0xf800,0x07e0,0x001f,0xffff)
+                    self.send_response(200);self.send_header("Content-Length",str(len(content)))
+                    self.send_header("X-Screen-Width","2");self.send_header("X-Screen-Height","2")
+                    self.send_header("X-Screen-Invert","1");self.send_header("X-Screen-Mirror-X","1");self.end_headers();self.wfile.write(content)
+                elif self.path=='/api/photos':
+                    content=json.dumps({"photos":[{"id":photo_id,"session":1,"number":1,"bytes":1234}],"more":False,"next":""}).encode()
+                    self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
+                elif self.path.startswith('/api/photo?'):
+                    content=b"fake-jpeg";self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
+                else:self.send_error(404)
+            def do_POST(self):
+                if self.path!='/api/key':return self.send_error(404)
+                length=int(self.headers.get("Content-Length","0"));pressed.append(json.loads(self.rfile.read(length))["key"])
+                content=b'{"queued":true}';self.send_response(202);self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
+        camera=ThreadingHTTPServer(('127.0.0.1',0),Camera)
+        camera_thread=threading.Thread(target=camera.serve_forever,daemon=True);camera_thread.start()
+        service=ThreadingHTTPServer(('127.0.0.1',0),Handler);service.lab=self.lab
+        service.remote_base=None;service.remote_lock=threading.Lock()
+        service_thread=threading.Thread(target=service.serve_forever,daemon=True);service_thread.start()
+        base=f'http://127.0.0.1:{service.server_port}'
+        camera_url=f'http://127.0.0.1:{camera.server_port}'
+        try:
+            request=Request(base+'/api/remote/connect',data=json.dumps({"url":camera_url}).encode(),headers={"Content-Type":"application/json"})
+            with urlopen(request,timeout=3) as response:
+                state=json.load(response);self.assertTrue(state["remote"]);self.assertEqual(state["sensor"],3660)
+            with urlopen(base+'/api/remote/screen.png',timeout=3) as response:
+                with Image.open(BytesIO(response.read())) as image:
+                    self.assertEqual(image.size,(2,2));self.assertEqual(image.getpixel((0,0)),(255,0,255))
+                    self.assertEqual(image.getpixel((1,0)),(0,255,255))
+            with urlopen(base+'/api/remote/photos',timeout=3) as response:self.assertEqual(json.load(response)["photos"][0]["id"],photo_id)
+            photo_url=base+'/api/remote/photo?id='+quote(photo_id,safe='')
+            with urlopen(photo_url,timeout=3) as response:self.assertEqual(response.read(),b"fake-jpeg")
+            request=Request(base+'/api/remote/key',data=b'{"key":4}',headers={"Content-Type":"application/json"})
+            with urlopen(request,timeout=3) as response:self.assertEqual(response.status,202)
+            self.assertEqual(pressed,[4])
+        finally:
+            service.shutdown();service.server_close();service_thread.join()
+            camera.shutdown();camera.server_close();camera_thread.join()
 
 if __name__=="__main__":unittest.main(verbosity=2)

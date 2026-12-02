@@ -11,5 +11,6 @@ esp_err_t display_backlight(bool enabled);
 esp_err_t display_draw(int x, int y, int width, int height, const void *pixels);
 // UI pixels in physical screen coordinates; bypasses the camera downsampler.
 esp_err_t display_draw_native(int x, int y, int width, int height, const void *pixels);
+esp_err_t display_snapshot_copy(void *pixels, size_t capacity, size_t *bytes, int *width, int *height);
 esp_err_t display_color_bars(void);
 esp_err_t display_status(uint16_t rgb565);

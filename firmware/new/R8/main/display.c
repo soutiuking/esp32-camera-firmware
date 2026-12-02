@@ -20,7 +20,42 @@ static esp_lcd_panel_handle_t s_panel;
 #endif
 static esp_lcd_panel_io_handle_t s_io;
 static SemaphoreHandle_t s_done;
+static SemaphoreHandle_t s_screen_lock;
 static uint8_t *s_row;
+#if CONFIG_CAMERA_LCD_ST7735
+#define SCREEN_WIDTH 160
+#define SCREEN_HEIGHT 128
+#else
+#define SCREEN_WIDTH BOARD_LCD_WIDTH
+#define SCREEN_HEIGHT BOARD_LCD_HEIGHT
+#endif
+static uint8_t *s_screen;
+
+static void mirror_draw(int x,int y,int width,int height,const void *pixels)
+{
+    if (!s_screen || !s_screen_lock || !pixels || x<0 || y<0 ||
+        width<=0 || height<=0 || x+width>SCREEN_WIDTH || y+height>SCREEN_HEIGHT) { return; }
+    const uint8_t *source=pixels;
+    xSemaphoreTake(s_screen_lock,portMAX_DELAY);
+    for (int row=0;row<height;++row) {
+        memcpy(s_screen+((size_t)(y+row)*SCREEN_WIDTH+x)*2,
+               source+(size_t)row*width*2,(size_t)width*2);
+    }
+    xSemaphoreGive(s_screen_lock);
+}
+
+esp_err_t display_snapshot_copy(void *pixels,size_t capacity,size_t *bytes,int *width,int *height)
+{
+    if (!pixels || !bytes || !width || !height) { return ESP_ERR_INVALID_ARG; }
+    const size_t size=(size_t)SCREEN_WIDTH*SCREEN_HEIGHT*2;
+    if (capacity<size) { return ESP_ERR_INVALID_SIZE; }
+    if (!s_screen || !s_screen_lock) { return ESP_ERR_NO_MEM; }
+    xSemaphoreTake(s_screen_lock,portMAX_DELAY);
+    memcpy(pixels,s_screen,size);
+    xSemaphoreGive(s_screen_lock);
+    *bytes=size;*width=SCREEN_WIDTH;*height=SCREEN_HEIGHT;
+    return ESP_OK;
+}
 #if CONFIG_CAMERA_LCD_ST7735
 static uint8_t *s_scaled;
 static bool s_small_ready;
@@ -29,6 +64,7 @@ static esp_err_t small_draw(int x,int y,int w,int h,const void *pixels)
 {
     ESP_RETURN_ON_ERROR(display_st7735_draw(s_io,x,y,w,h,pixels),TAG,"ST7735 pixels");
     xSemaphoreTake(s_done,portMAX_DELAY);
+    mirror_draw(x,y,w,h,pixels);
     return ESP_OK;
 }
 #endif
@@ -65,6 +101,7 @@ esp_err_t display_draw(int x, int y, int width, int height, const void *pixels)
     // Never reuse a JPEG tile while the SPI DMA still reads it. The panel IO
     // driver owns its transaction completion; a timeout must not free the tile.
     xSemaphoreTake(s_done, portMAX_DELAY);
+    mirror_draw(x,y,width,height,pixels);
     return ESP_OK;
 #endif
 }
@@ -73,8 +110,12 @@ esp_err_t display_init(void)
 {
     ESP_RETURN_ON_ERROR(display_backlight(false),TAG,"Backlight off");
     s_done = xSemaphoreCreateBinary();
+    s_screen_lock=xSemaphoreCreateMutex();
+    s_screen=heap_caps_malloc(SCREEN_WIDTH*SCREEN_HEIGHT*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     s_row = heap_caps_malloc(BOARD_LCD_WIDTH * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    ESP_RETURN_ON_FALSE(s_done && s_row, ESP_ERR_NO_MEM, TAG, "LCD buffers");
+    ESP_RETURN_ON_FALSE(s_done && s_screen_lock && s_row, ESP_ERR_NO_MEM, TAG, "LCD buffers");
+    if (s_screen) { memset(s_screen,0,SCREEN_WIDTH*SCREEN_HEIGHT*2); }
+    else { ESP_LOGW(TAG,"LCD mirror unavailable; Wi-Fi screen sharing disabled"); }
 #if CONFIG_CAMERA_LCD_ST7735
     s_scaled=heap_caps_malloc(4096,MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA);
     ESP_RETURN_ON_FALSE(s_scaled,ESP_ERR_NO_MEM,TAG,"ST7735 scale buffer");

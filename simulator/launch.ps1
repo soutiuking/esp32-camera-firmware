@@ -6,6 +6,6 @@ $labPython = if (Test-Path -LiteralPath $bundledPython) { $bundledPython } elsei
 & $labPython (Join-Path $PSScriptRoot 'lab.py') start
 if ($LASTEXITCODE -ne 0) { throw 'Camera Lab failed to start.' }
 if (-not $NoBrowser) {
-    $labUrl = if ($TestBench) { 'http://127.0.0.1:8765/lab' } else { 'http://127.0.0.1:8765/' }
+    $labUrl = 'http://127.0.0.1:8765/lab'
     Start-Process $labUrl
 }
