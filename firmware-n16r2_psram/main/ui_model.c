@@ -10,6 +10,7 @@ void ui_init(ui_model_t *ui, int profile)
     ui->quality = 1;
     ui->grid = 0;
     ui->review = 1;
+    ui->wifi = 1;
     ui->battery = -1; // No fabricated battery reading on the board.
     ui->max_resolution = profile ? 3 : 0;
     ui->preview_width = profile ? 320 : 160;

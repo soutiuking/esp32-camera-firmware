@@ -31,12 +31,14 @@ class LabTests(unittest.TestCase):
         self.key(4);self.key(1)
 
     def test_persistent_defaults_leds_wifi_resolution(self):
-        s=self.lab.state();self.assertEqual((s['led1Percent'],s['led2Percent'],s['wifi']),(20,20,0))
-        self.setting(0);self.setting(1);self.setting(4);self.setting(5);self.setting(6)
+        s=self.lab.state();self.assertEqual((s['led1Percent'],s['led2Percent'],s['wifi'],s['wifiActive']),(20,20,1,1))
+        self.setting(0);self.setting(1);self.setting(5);self.setting(6)
         s=self.lab.state();self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,10,1,30,30))
         self.lab.reset();s=self.lab.state()
         self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,10,1,30,30))
         self.assertEqual((s['previewWidth'],s['previewHeight'],s['previewQuality']),(320,240,15))
+        self.setting(4);self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
+        self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
         self.key(4);self.finish()
         file=next(self.lab.card_root.glob('SESSION_*/*.JPG'))
         with Image.open(file) as image:self.assertEqual(image.size,(640,480))
@@ -44,7 +46,7 @@ class LabTests(unittest.TestCase):
         bytes_=bytearray((self.lab.data/'settings.bin').read_bytes());bytes_[8]^=1
         (self.lab.data/'settings.bin').write_bytes(bytes_)
         self.lab.reset();s=self.lab.state()
-        self.assertEqual((s['width'],s['led1Percent'],s['led2Percent'],s['wifi']),(320,20,20,0))
+        self.assertEqual((s['width'],s['led1Percent'],s['led2Percent'],s['wifi'],s['wifiActive']),(320,20,20,1,1))
 
     def test_pixel_parity_full_frame_and_firmware_strips(self):
         for target in ['live','settings','wifi','menu']:
@@ -127,7 +129,6 @@ class LabTests(unittest.TestCase):
     def test_web_gallery_pagination_and_photo_ids(self):
         folder=self.lab.card_root/'SESSION_000001';folder.mkdir(parents=True)
         for number in range(1,62):(folder/f'IMG_000001_{number:06}.JPG').write_bytes(b'\xff\xd8test\xff\xd9')
-        self.setting(4)
         seen=[];cursor=''
         for _ in range(4):
             page=self.lab.photo_page(cursor);seen.extend(p['number'] for p in page['photos'])
@@ -145,9 +146,9 @@ class LabTests(unittest.TestCase):
         try:
             with urlopen(base+'/',timeout=2) as response:
                 html=response.read().decode();self.assertNotIn('data-key=',html);self.assertIn('照片相册',html)
-            with self.assertRaises(HTTPError) as caught:urlopen(base+'/api/photos',timeout=2)
-            self.assertEqual(caught.exception.code,503)
-            self.setting(4);self.key(4);self.finish()
+            with urlopen(base+'/api/photos',timeout=2) as response:
+                self.assertEqual(json.load(response)['photos'],[])
+            self.key(4);self.finish()
             with urlopen(base+'/api/photos',timeout=2) as response:page=json.load(response)
             id=page['photos'][0]['id'];original=self.lab.photo_file(id).read_bytes()
             with urlopen(base+'/api/photo?id='+id+'&download=1',timeout=2) as response:

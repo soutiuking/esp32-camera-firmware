@@ -36,7 +36,7 @@ Set-Location 'D:\esp32-camera\firmware-n16r2_psram'
 
 K1 菜单/返回、K2 相册/上一项、K3 设置/下一项、K4 拍照/确认；30 ms 软件消抖。两路 LED 默认 20%，设置与照片尺寸/质量、Wi-Fi 开关保存于 NVS；最后修改约 700 ms 后提交，离开设置或拍照前立即提交。预览固定 Q15，照片按选定尺寸和质量保存。SD 卡首次成功拍照才建立本开机批次目录。
 
-Wi-Fi 初始关闭，在 K3 设置中开启；热点 `S3-CAMERA`、密码 `camera-s3`，浏览器访问 `http://192.168.4.1/`。网页只读，支持状态、原图预览与选择下载。
+Wi-Fi 首次启动默认开启；连接热点 `S3-CAMERA`（密码 `camera-s3`），浏览器访问 `http://192.168.4.1/`。开关设置会保存，已保存状态优先于默认值。网页只读，支持状态、原图预览与选择下载。
 
 硬件和功能说明见 [HARDWARE.md](HARDWARE.md)，拆分前验证记录见 [VALIDATION-history.md](VALIDATION-history.md)，本工程重新构建的结果见 [VALIDATION.md](VALIDATION.md)。
 
