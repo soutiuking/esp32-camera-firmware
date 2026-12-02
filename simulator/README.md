@@ -64,7 +64,7 @@ LED 均按原板低电平点亮：
 
 ## Wi-Fi 网页相册
 
-本地上位机直接使用 `firmware-n16r2_psram/main/web/`（默认源码目录） 的网页资产，实板通过热点提供相同页面。首次启动默认开启 Wi-Fi；在测试台或实板按 K3 进入设置，K3 选择 Wi-Fi 热点，K4 可关闭，K1 返回。相册可预览原图、勾选照片、下载原始 JPEG。下载多张是依次下载文件，浏览器可能询问多文件许可。
+本地上位机直接使用 `firmware/new/R2/main/web/`（默认源码目录） 的网页资产，实板通过热点提供相同页面。首次启动默认开启 Wi-Fi；在测试台或实板按 K3 进入设置，K3 选择 Wi-Fi 热点，K4 可关闭，K1 返回。相册可预览原图、勾选照片、下载原始 JPEG。下载多张是依次下载文件，浏览器可能询问多文件许可。
 
 实际设备连接 `S3-CAMERA`（密码 `camera-s3`），打开 `http://192.168.4.1/`；关闭 Wi-Fi 后设备网页会断开。本地服务器始终运行以便测试，仍能读取状态，但 Wi-Fi 关闭时照片和取景 API 返回 503。它不会创建真实无线热点。
 
@@ -121,12 +121,12 @@ $labPython = 'C:\Users\Lenovo\.cache\codex-runtimes\codex-primary-runtime\depend
 
 ## 拆分后的固件源码选择
 
-R8/R2 的独立工程分别为 `../firmware-n16r8_dram/`、`../firmware-n16r2_psram/`。模拟器默认直接编译 R2 的 UI/存储源码并提供该目录的网页资产。若要针对另一份源码测试，在启动前设置 `CAMERA_FIRMWARE_ROOT` 为工程绝对路径；DLL 缓存按路径独立。已有服务使用其他源码时，启动命令会提示先停止原服务，避免预览与源码不匹配。
+R8/R2 的独立工程分别为 `../firmware/old/R8/`、`../firmware/new/R2/`。模拟器默认直接编译 R2 的 UI/存储源码并提供该目录的网页资产。若要针对另一份源码测试，在启动前设置 `CAMERA_FIRMWARE_ROOT` 为工程绝对路径；DLL 缓存按路径独立。已有服务使用其他源码时，启动命令会提示先停止原服务，避免预览与源码不匹配。
 
 例如：
 
 ```powershell
-$env:CAMERA_FIRMWARE_ROOT = 'D:\esp32相机\firmware-n16r8_dram'
+$env:CAMERA_FIRMWARE_ROOT = 'D:\esp32-camera\firmware\old\R8'
 .\simulator\launch.ps1
 ```
 

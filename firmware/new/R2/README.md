@@ -1,0 +1,15 @@
+# 新版相机固件：N16R2
+
+这是新版 Board1/P1 PCB、ESP32-S3-WROOM-1-N16R2 的独立 ESP-IDF 5.4.4 工程。仅使用 2 MB Quad PSRAM / 40 MHz。N16R8 有自己的工程，位于 `../R8/`；不要混用两边的 bootloader、分区表或 BIN。
+
+双击 `open-vscode.cmd` 打开本工程。在 VS Code 选择 **Terminal → Run Task → N16R2: Build + Flash + Monitor**，输入板子的 COM 口后即可构建、烧录并打开 115200 串口监视；`Ctrl+C` 停止监视。`N16R2: Build` 只构建。也可运行：
+
+```powershell
+.\tools\build.ps1
+.\tools\build.ps1 -Action flash -Port COM5
+.\tools\build.ps1 -Action monitor -Port COM5
+```
+
+产物只在 `build/n16r2_psram/`。上位机热点为 `S3-CAMERA`，密码 `camera-s3`，网页地址 `http://192.168.4.1/`。首次刷写新固件会把旧版 NVS Wi-Fi 关闭值迁移为开启；之后设置菜单中手动关闭仍会保存。
+
+板卡引脚、屏幕配置及硬件验证限制见 [HARDWARE.md](HARDWARE.md)。UART 监视提供日志；源码断点需要 ESP-Prog/JTAG 调试器和额外 OpenOCD 配置。

@@ -15,8 +15,8 @@ Windows 图形界面，通过串口把 `.bin` 固件写入 ESP32。普通使用�
 
 当前相机工程可分别导入：
 
-- N16R8：`D:\esp32-camera\firmware-unified\build\n16r8_psram\flasher_args.json`
-- N16R2：`D:\esp32-camera\firmware-unified\build\n16r2_psram\flasher_args.json`
+- N16R8：`D:\esp32-camera\firmware\new\R8\build\n16r8_psram\flasher_args.json`
+- N16R2：`D:\esp32-camera\firmware\new\R2\build\n16r2_psram\flasher_args.json`
 
 两种模组要选择各自的配置。工具不会自动判断 PSRAM 模组类型。
 

@@ -39,6 +39,16 @@ class LabTests(unittest.TestCase):
         self.assertEqual((s['previewWidth'],s['previewHeight'],s['previewQuality']),(320,240,15))
         self.setting(4);self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
         self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
+        # A valid previous-version NVS record with wifi=0 migrates to enabled.
+        legacy=bytearray((self.lab.data/'settings.bin').read_bytes())
+        legacy[2]=1;legacy[7]=0
+        checksum=2166136261
+        for value in legacy[:16]:checksum=((checksum^value)*16777619)&0xffffffff
+        legacy[16:20]=checksum.to_bytes(4,'little')
+        (self.lab.data/'settings.bin').write_bytes(legacy)
+        self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(1,1))
+        self.setting(4);self.lab.reset()
+        self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
         self.key(4);self.finish()
         file=next(self.lab.card_root.glob('SESSION_*/*.JPG'))
         with Image.open(file) as image:self.assertEqual(image.size,(640,480))

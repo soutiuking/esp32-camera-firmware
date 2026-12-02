@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 PROJECT = Path(__file__).resolve().parents[1]
-FIRMWARE = Path(os.environ.get("CAMERA_FIRMWARE_ROOT", str(PROJECT / "firmware-n16r2_psram"))).resolve()
+FIRMWARE = Path(os.environ.get("CAMERA_FIRMWARE_ROOT", str(PROJECT / "firmware" / "new" / "R2"))).resolve()
 if not (FIRMWARE / "main/ui_model.c").is_file():
     raise RuntimeError(f"Invalid CAMERA_FIRMWARE_ROOT: {FIRMWARE}")
 SOURCE_ID = hashlib.sha256(str(FIRMWARE).encode("utf-8")).hexdigest()[:12]

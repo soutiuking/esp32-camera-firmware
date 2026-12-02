@@ -1,0 +1,18 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "idf.port": "detect",
+    "idf.monitorBaudRate": "115200",
+    "idf.flashBaudRate": "460800",
+    "idf.flashType": "UART",
+    "idf.buildPath": "build/n16r2_psram",
+    "idf.sdkconfigDefaults": [
+      "sdkconfig.defaults",
+      "sdkconfig.defaults.n16r2_psram"
+    ]
+  }
+}
