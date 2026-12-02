@@ -52,7 +52,7 @@ To select ST7735 or ST7789 after the profile has been built once:
 .\tools\select-screen.ps1 -Profile n16r2_psram -Screen st7789
 ```
 
-The default VS Code configuration points to `n16r8_psram`. The PowerShell build script is the authoritative build entry for both profiles.
+The `ESP32相机-N16R8.code-workspace` file opens this project in VS Code with the ESP-IDF extension configured for N16R8. Double-click `open-vscode.cmd` to open it. In VS Code, run **Terminal → Run Task → N16R8: Build + Flash + Monitor** for a one-step build, UART flash and 115200-baud serial monitor; the task detects a single serial port or asks you to enter its COM name. `Ctrl+C` stops monitoring. The `N16R8: Build` task only compiles. For source breakpoints, connect an ESP-Prog/JTAG debugger and configure OpenOCD separately; UART provides logs, not hardware breakpoints. The PowerShell build script remains the authoritative build entry for both profiles.
 
 ## Runtime checks
 

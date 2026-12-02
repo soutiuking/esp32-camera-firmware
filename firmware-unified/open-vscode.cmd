@@ -1,2 +1,2 @@
 @echo off
-call "E:\Microsoft VS Code\bin\code.cmd" --new-window --profile esp-idf "D:\esp32-camera\firmware-n16r2_psram"
+call "E:\Microsoft VS Code\bin\code.cmd" --new-window --profile esp-idf "%~dp0ESP32相机-N16R8.code-workspace"
