@@ -12,7 +12,7 @@ void ui_init(ui_model_t *ui, int profile)
     ui->review = 1;
     ui->wifi = 1;
     ui->battery = -1; // No fabricated battery reading on the board.
-    ui->max_resolution = profile ? 3 : 0;
+    ui->max_resolution = profile ? 4 : 0;
     ui->preview_width = profile ? 320 : 160;
     ui->preview_height = profile ? 240 : 120;
     ui->led1_percent = ui->led2_percent = 20;
@@ -114,7 +114,7 @@ bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
 {
     if (size != UI_SETTINGS_BYTES || data[0] != 'S' || data[1] != '3' ||
         (data[2] < 1 || data[2] > 3) ||
-        data[3] > 3 || data[4] > 2 || data[5] > 1 || data[6] > 1 || data[7] > 1 ||
+        data[3] > 4 || data[4] > 2 || data[5] > 1 || data[6] > 1 || data[7] > 1 ||
         data[8] > 100 || data[9] > 100) { return false; }
     uint32_t checksum = 2166136261U, stored = 0;
     for (int i = 0; i < 16; ++i) { checksum = (checksum ^ data[i]) * 16777619U; }
@@ -167,10 +167,10 @@ void ui_leds(const ui_model_t *ui, uint32_t now, int *led1, int *led2)
 
 void ui_photo_size(const ui_model_t *ui, int *width, int *height)
 {
-    static const int widths[] = {320, 640, 800, 1600};
-    static const int heights[] = {240, 480, 600, 1200};
+    static const int widths[] = {320, 640, 800, 1600, 1920};
+    static const int heights[] = {240, 480, 600, 1200, 1080};
     int index = ui->resolution;
-    if (index < 0 || index > ui->max_resolution || index > 3) { index = 0; }
+    if (index < 0 || index > ui->max_resolution || index > 4) { index = 0; }
     *width = ui->profile ? widths[index] : ui->preview_width;
     *height = ui->profile ? heights[index] : ui->preview_height;
 }

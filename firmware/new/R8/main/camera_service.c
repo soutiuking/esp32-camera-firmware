@@ -27,7 +27,7 @@ static framesize_t preview_size(void)
 
 static framesize_t photo_size(void)
 {
-    const framesize_t sizes[] = {FRAMESIZE_QVGA, FRAMESIZE_VGA, FRAMESIZE_SVGA, FRAMESIZE_UXGA};
+    const framesize_t sizes[] = {FRAMESIZE_QVGA, FRAMESIZE_VGA, FRAMESIZE_SVGA, FRAMESIZE_UXGA, FRAMESIZE_FHD};
     return sizes[s_photo_resolution];
 }
 
@@ -156,7 +156,7 @@ esp_err_t camera_service_photo_mode(bool photo)
 
 esp_err_t camera_service_settings(int resolution, int jpeg_quality)
 {
-    if (resolution < 0 || resolution > 3 || jpeg_quality < 10 || jpeg_quality > 40) {
+    if (resolution < 0 || resolution > 4 || jpeg_quality < 10 || jpeg_quality > 40) {
         return ESP_ERR_INVALID_ARG;
     }
     s_photo_resolution = resolution;

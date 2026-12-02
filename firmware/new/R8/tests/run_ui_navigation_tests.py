@@ -17,6 +17,23 @@ with tempfile.TemporaryDirectory(prefix='s3-ui-nav-') as directory:
 int main(void) {
     ui_model_t ui;
     ui_init(&ui,1);
+    int width=0,height=0;
+    ui_photo_size(&ui,&width,&height);
+    assert(ui.max_resolution == 4 && width == 320 && height == 240);
+    ui.resolution=4;
+    ui_photo_size(&ui,&width,&height);
+    assert(width == 1920 && height == 1080);
+    uint8_t settings[UI_SETTINGS_BYTES];
+    ui_settings_encode(&ui,settings);
+    ui_model_t restored;
+    ui_init(&restored,1);
+    assert(ui_settings_decode(&restored,settings,sizeof(settings)));
+    assert(restored.resolution == 4);
+    ui_init(&ui,0);
+    assert(ui.max_resolution == 0);
+    ui_photo_size(&ui,&width,&height);
+    assert(width == 160 && height == 120);
+    ui_init(&ui,1);
     assert(!ui.camera && !ui.card);
     assert(ui_key(&ui,UI_KEY1,100) == UI_ACT_NONE && ui.page == UI_MENU);
     assert(ui_key(&ui,UI_KEY1,200) == UI_ACT_NONE && ui.page == UI_LIVE);
@@ -32,7 +49,7 @@ int main(void) {
     assert(ui_key(&ui,UI_KEY4,1100) == UI_ACT_NONE && ui.page == UI_LIVE);
     ui.busy = 1;
     assert(ui_key(&ui,UI_KEY1,1200) == UI_ACT_NONE && ui.page == UI_LIVE);
-    puts("PASS: no-card gallery retry/exit, K1 menu/back without camera/card, normal photo navigation, busy guard");
+    puts("PASS: R8 1920x1080 resolution persistence, R2 stays capped, no-card gallery retry/exit, normal navigation");
     return 0;
 }
 ''')

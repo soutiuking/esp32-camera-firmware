@@ -30,6 +30,8 @@ static volatile bool s_preview_paused;
 static bool s_settings_pending;
 static uint32_t s_settings_changed;
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static int sensor_max_photo_resolution(int pid)
+{ return pid == OV2640_PID ? 3 : 4; }
 
 static void buttons_and_leds(void *arg)
 {
@@ -180,10 +182,17 @@ static void camera_preview_task(void *arg)
             bool ready=camera_service_init()==ESP_OK;
             int sensor_id=5640;
             sensor_t *sensor=ready?esp_camera_sensor_get():NULL;
+            int max_resolution=sensor?sensor_max_photo_resolution(sensor->id.PID):3;
             if (sensor) { sensor_id=sensor->id.PID==OV5640_PID?5640:sensor->id.PID==OV3660_PID?3660:2640; }
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            int photo_resolution=s_ui.resolution>max_resolution?0:s_ui.resolution;
+            int photo_quality=ui_jpeg_quality(&s_ui);
+            xSemaphoreGive(s_ui_lock);
+            camera_service_settings(photo_resolution,photo_quality);
             xSemaphoreGive(s_camera_lock);
             xSemaphoreTake(s_ui_lock,portMAX_DELAY);
-            s_ui.camera=ready;s_ui.error=ready?UI_ERR_NONE:UI_ERR_CAMERA;if(ready){s_ui.sensor=sensor_id;}
+            s_ui.camera=ready;s_ui.error=ready?UI_ERR_NONE:UI_ERR_CAMERA;
+            if(ready){s_ui.sensor=sensor_id;s_ui.max_resolution=max_resolution;s_ui.resolution=photo_resolution;}
             snapshot=s_ui;
             xSemaphoreGive(s_ui_lock);
             draw_ui();web_service_publish(&snapshot);
@@ -345,7 +354,12 @@ void app_main(void)
     ESP_ERROR_CHECK(ui_display_startup("CAMERA..."));
     bool camera_ok = camera_service_init() == ESP_OK;
     sensor_t *initial_sensor=camera_ok?esp_camera_sensor_get():NULL;
-    if(initial_sensor){s_ui.sensor=initial_sensor->id.PID==OV5640_PID?5640:initial_sensor->id.PID==OV3660_PID?3660:2640;}
+    if(initial_sensor){
+        s_ui.sensor=initial_sensor->id.PID==OV5640_PID?5640:initial_sensor->id.PID==OV3660_PID?3660:2640;
+        s_ui.max_resolution=sensor_max_photo_resolution(initial_sensor->id.PID);
+        if(s_ui.resolution>s_ui.max_resolution){s_ui.resolution=0;}
+        camera_service_settings(s_ui.resolution,ui_jpeg_quality(&s_ui));
+    }
     // Show the first valid camera frame before SD mounting or Wi-Fi startup.
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
     if (camera_ok) {
