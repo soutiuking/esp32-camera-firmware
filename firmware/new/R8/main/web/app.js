@@ -14,7 +14,7 @@ function bytes(n){return n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`
 function selectCount(){$('#selected-count').textContent=selected.size;$('#download-selected').disabled=!selected.size;$('#select-page').checked=photos.length>0&&photos.every(p=>selected.has(p.id));}
 function updateState(s){
  status=s;$('#dot').classList.add('online');$('#connection').textContent=s.simulation?'本地模拟设备':'已连接相机';
- $('#module').textContent=s.profile===1?'N16R2 / 2 MB PSRAM':s.profile===2?'N16R8 / 8 MB PSRAM':'N16R8 / DRAM';$('#sensor').textContent=`OV${s.sensor}`;
+ $('#module').textContent=s.profile===1?'N16R2 / 2 MB PSRAM':s.profile===2?'N16R8 / 8 MB PSRAM':'N16R8 / DRAM';$('#sensor').textContent=s.sensor?`OV${s.sensor}`:'未识别';
  const shouldStream=!s.simulation&&s.wifiActive&&s.camera&&s.page===0&&!s.busy;
  if(shouldStream&&!streamActive&&!streamFallback){
   streamActive=true;streamReady=false;

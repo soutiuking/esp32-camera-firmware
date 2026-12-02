@@ -373,6 +373,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed=urlparse(self.path);path=parsed.path;query=parse_qs(parsed.query)
         if path=="/api/remote/state":return self.remote_state()
         if path=="/api/remote/stream.mjpg":return self.remote_stream()
+        if path=="/api/remote/preview.jpg":
+            status,headers,content=self.remote_response("/api/preview.jpg",timeout=5)
+            return self.send(status,content,headers.get("Content-Type","image/jpeg") if headers else "text/plain")
         if path=="/api/remote/photos":
             before=query.get("before",[""])[0]
             if before and not re.fullmatch(r"SESSION_\d{6}/IMG_\d{6}_\d{6}\.JPG",before):

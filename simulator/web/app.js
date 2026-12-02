@@ -2,6 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 let previewMode=null;
 let state, sequence=Promise.resolve(), polling=false, lastEvent=-1, lastScreen=0, lastPhotos=0;
 let remotePhotoCursor='', remoteHasMore=false, remotePhotoCount=0;
+let remoteViewSource=localStorage.getItem('cameraViewSource')||'camera';
 const labels=[['菜单','相册','设置','拍照'],['返回','上移','下移','确认'],['返回','上一张','下一张','取景'],['返回','上移','下移','切换'],['返回','—','—','取景']];
 function toast(message){const el=$('#toast');el.textContent=message;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',2800);}
 function screenSize(width,height){
@@ -10,6 +11,12 @@ function screenSize(width,height){
   image.style.width=(w*scale)+'px';image.style.height=(h*scale)+'px';image.style.aspectRatio=w+'/'+h;
   image.alt='相机屏幕，'+w+'乘'+h+'原生像素';$('#panel-label').textContent=small?'ST7735 · 160×128':'LCD 实际像素 · '+w+'×'+h;
   $('#pixel-label').textContent=(document.body.classList.contains('remote-mode')?'MCU 写屏镜像':'实际像素绘制')+' · '+w+'×'+h;
+}
+function setRemoteFrameLabel(source){
+  const camera=source==='camera';
+  $('#stage-kind').textContent=camera?'01 / LIVE CAMERA':'01 / LCD PIXEL MIRROR';
+  $('#render-source').textContent=camera?'OV'+(state?.sensor||'3660')+' JPEG 直传':'MCU RGB565 写屏数据';
+  $('#pixel-label').textContent=camera?'摄像头实时画面 · Wi-Fi JPEG':'LCD 实际写屏像素 · '+(previewMode==='st7735'?'160×128':'320×240');
 }
 function setMode(mode){
   const host=mode==='host';$('#operation-mode').value=host?'host':'simulator';
@@ -54,6 +61,7 @@ function render(next){
     }$('#event-count').textContent=next.events.length+' EVENTS';}
     return;
   }
+  $('#host-view-source').value=remoteViewSource;
   $('#device-profile').textContent='N16R8 · OV'+(next.sensor||'----');
   $('#resolution').textContent=next.width+' × '+next.height;
   $('#quality').textContent='Q'+next.quality;
@@ -65,7 +73,8 @@ function render(next){
   $('#photo-summary').textContent='设备页面：'+next.pageName+'。电脑按键将作为 K1–K4 请求送入设备按键队列。';
   $('#press-count').textContent='—';$('#card-location').textContent='相机 SD 卡';
   $('#event-count').textContent='DEVICE STATUS';$('#events').replaceChildren();
-  const li=document.createElement('li');li.textContent='已连接到 '+next.remoteBase+'；屏幕画面直接读取 MCU 发往 LCD 的 RGB565 像素。';$('#events').append(li);
+  const li=document.createElement('li');li.textContent=remoteViewSource==='camera'?'直接显示相机 JPEG 预览，不依赖 LCD 是否连接。':'读取 MCU 实际发往 LCD 的 RGB565 像素。';$('#events').append(li);
+  setRemoteFrameLabel(remoteViewSource);
 }
 async function request(command){
   const response=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command)});
@@ -86,6 +95,13 @@ async function updateRemoteScreen(){
   await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{screenSize(image.naturalWidth,image.naturalHeight);resolve();};image.onerror=reject;image.src=url;});
   $('#screen').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
 }
+async function updateRemoteCamera(){
+  const response=await fetch('/api/remote/preview.jpg?ts='+Date.now(),{cache:'no-store'});
+  if(!response.ok)throw new Error(await response.text()||('摄像头预览不可用（HTTP '+response.status+'）'));
+  const url=URL.createObjectURL(await response.blob()),old=$('#screen').src;
+  await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{screenSize(image.naturalWidth,image.naturalHeight);resolve();};image.onerror=()=>reject(new Error('相机返回的 JPEG 无法解码'));image.src=url;});
+  $('#screen').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+}
 async function poll(){
   if(polling)return;polling=true;
   try{
@@ -93,7 +109,15 @@ async function poll(){
     const response=await fetch(remote?'/api/remote/state':'/api/state',{cache:'no-store'});
     if(!response.ok)throw new Error(await response.text()||('HTTP '+response.status));
     const next=await response.json();render(next);
-    if(remote&&Date.now()-lastScreen>500){await updateRemoteScreen();lastScreen=Date.now();}
+    if(remote&&Date.now()-lastScreen>(remoteViewSource==='camera'?500:500)){
+      try{
+        if(remoteViewSource==='camera')await updateRemoteCamera();else await updateRemoteScreen();
+        lastScreen=Date.now();setRemoteFrameLabel(remoteViewSource);
+      }catch(error){
+        $('#screen').src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="100%" height="100%" fill="#080e0d"/><text x="50%" y="46%" fill="#e9eee2" text-anchor="middle" font-size="20">摄像头画面暂不可用</text><text x="50%" y="54%" fill="#9fa994" text-anchor="middle" font-size="14">'+String(error.message).replace(/[<&>]/g,' ')+'</text></svg>');
+        $('#pixel-label').textContent='没有使用模拟背景 · 等待相机 JPEG 帧';
+      }
+    }
     else if(!remote)await updateFrame();
   }catch(error){
     document.body.classList.add('offline');
@@ -162,6 +186,8 @@ $('#operation-mode').addEventListener('change',event=>{
   if(event.target.value==='host'){poll();}else{disconnectCamera();poll();}
 });
 $('#connect-camera').addEventListener('click',connectCamera);
+$('#host-view-source').value=remoteViewSource;
+$('#host-view-source').addEventListener('change',event=>{remoteViewSource=event.target.value;localStorage.setItem('cameraViewSource',remoteViewSource);lastScreen=0;setRemoteFrameLabel(remoteViewSource);});
 $('#refresh-photos').addEventListener('click',()=>refreshPhotos(true).catch(error=>toast('相册读取失败：'+error.message)));
 $('#load-more-photos').addEventListener('click',()=>refreshPhotos(false).catch(error=>toast('读取更多照片失败：'+error.message)));
 document.querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>press(Number(button.dataset.key))));

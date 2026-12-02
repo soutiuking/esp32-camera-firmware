@@ -55,7 +55,7 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
                        ui->page == UI_SETTINGS ? "设置" : ui->page == UI_INFO ? "设备" : "功能";
     text(p, 10, 6, page, ACCENT);
     char label[100];
-    snprintf(label, sizeof(label), "OV%d", ui->sensor);
+    snprintf(label, sizeof(label), ui->sensor ? "OV%d" : "CAM --", ui->sensor);
     text(p, 54, 6, label, TEXT);
     text(p, 116, 6, ui->card ? "SD" : "无卡", ui->card ? MUTED : ERROR);
     text(p, 158, 6, ui->wifi_active ? "WiFi" : "离线", ui->wifi_active ? ACCENT : MUTED);

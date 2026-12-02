@@ -56,7 +56,8 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
     text(p,2,2,page,ACCENT);
     char value[96];
     if (ui->page==UI_SETTINGS) { snprintf(value,sizeof(value),"%d/%d",ui->selected+1,UI_SETTINGS_COUNT); }
-    else { snprintf(value,sizeof(value),"OV%d",ui->sensor); }
+    else if(ui->sensor) { snprintf(value,sizeof(value),"OV%d",ui->sensor); }
+    else { snprintf(value,sizeof(value),"CAM --"); }
     text(p,34,2,value,TEXT);
     text(p,88,2,ui->card?"SD":"无卡",ui->card?MUTED:ERROR);
     text(p,120,2,ui->wifi_active?"WiFi":"OFF",ui->wifi_active?ACCENT:MUTED);

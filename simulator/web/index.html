@@ -13,6 +13,7 @@
       <label for="operation-mode">工作模式</label>
       <select id="operation-mode"><option value="simulator">本地模拟器</option><option value="host">Wi‑Fi 相机上位机</option></select>
       <div class="host-connect"><label for="camera-address">相机地址</label><input id="camera-address" value="http://192.168.4.1" spellcheck="false"><button id="connect-camera" class="quiet">连接相机</button></div>
+      <div class="host-connect host-only"><label for="host-view-source">画面来源</label><select id="host-view-source"><option value="camera">摄像头实时画面（无屏幕）</option><option value="lcd">LCD 实际像素镜像</option></select></div>
       <span id="host-help">先让电脑连接相机热点 S3-CAMERA（密码 camera-s3），然后连接设备。</span>
     </section>
     <div class="workspace">

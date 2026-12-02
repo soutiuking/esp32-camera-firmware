@@ -340,6 +340,8 @@ void app_main(void)
 #else
     ui_init(&s_ui, 2);
 #endif
+    // Do not report the ui_model's OV5640 fallback as detected hardware.
+    s_ui.sensor=0;
 #if CONFIG_CAMERA_PREVIEW_QQVGA
     s_ui.preview_width=160;s_ui.preview_height=120;
 #else
