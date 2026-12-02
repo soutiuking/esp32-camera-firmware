@@ -35,6 +35,10 @@ menu "Camera board"
         bool "Flip camera vertically"
         default n
 
+    config CAMERA_HEADLESS_UI
+        bool "Headless preview (render screen UI on the Wi-Fi host)"
+        default n
+
     choice CAMERA_LCD_CONTROLLER
         prompt "LCD controller / physical panel"
         default CAMERA_LCD_ST7735

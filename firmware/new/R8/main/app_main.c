@@ -72,6 +72,9 @@ static void buttons_and_leds(void *arg)
 
 static void draw_ui(void)
 {
+#if CONFIG_CAMERA_HEADLESS_UI
+    return;
+#else
     ui_model_t snapshot;
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     ui_tick(&s_ui, now_ms()); snapshot = s_ui;
@@ -80,6 +83,7 @@ static void draw_ui(void)
     esp_err_t error = ui_display_draw(&snapshot, now_ms());
     xSemaphoreGive(s_lcd_lock);
     if (error != ESP_OK) { ESP_LOGW(TAG, "UI: %s", esp_err_to_name(error)); }
+#endif
 }
 
 static void load_photo(void)
@@ -87,11 +91,15 @@ static void load_photo(void)
     const gallery_item_t *item = photo_gallery_item(s_ui.photo_index);
     if (!item) { return; }
     unsigned width = 0, height = 0;
+#if CONFIG_CAMERA_HEADLESS_UI
+    esp_err_t error = ESP_OK;
+#else
     xSemaphoreTake(s_storage,portMAX_DELAY);
     xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
     esp_err_t error = jpeg_preview_file(item->path, &width, &height);
     xSemaphoreGive(s_lcd_lock);
     xSemaphoreGive(s_storage);
+#endif
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     s_ui.photo = item->info;
     s_ui.photo.width = width; s_ui.photo.height = height;
@@ -138,11 +146,13 @@ static void take_photo(void)
     else { ESP_LOGE(TAG, "Save: %s", strerror(result)); }
     camera_service_return(frame);
     if (!failure && s_ui.review) {
+#if !CONFIG_CAMERA_HEADLESS_UI
         unsigned w, h;
         xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
         esp_err_t review_error=jpeg_preview_file(saved.path,&w,&h);
         xSemaphoreGive(s_lcd_lock);
         if (review_error!=ESP_OK) { ESP_LOGW(TAG, "Saved photo review failed"); }
+#endif
     }
 restore:
     error = camera_service_photo_mode(false);
@@ -201,13 +211,18 @@ static void camera_preview_task(void *arg)
         xSemaphoreTake(s_camera_lock,portMAX_DELAY);
         camera_fb_t *frame=camera_service_get();
         if (frame) {
-            xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
             xSemaphoreTake(s_ui_lock,portMAX_DELAY);
             bool live=s_ui.page==UI_LIVE&&!s_ui.busy&&!s_preview_paused;
             xSemaphoreGive(s_ui_lock);
+#if CONFIG_CAMERA_HEADLESS_UI
+            if(live){web_service_preview(frame->buf,frame->len);}
+            esp_err_t draw_error=ESP_OK;
+#else
+            xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
             esp_err_t draw_error=live?jpeg_preview_draw(frame->buf,frame->len):ESP_ERR_INVALID_STATE;
             xSemaphoreGive(s_lcd_lock);
             if(live){web_service_preview(frame->buf,frame->len);}
+#endif
             camera_service_return(frame);
             if (!live) { failures=0; }
             else if (draw_error==ESP_OK) { ++displayed;failures=0; }
@@ -310,16 +325,22 @@ void app_main(void)
     return;
 #endif
     uint32_t boot_at=now_ms();
+#if !CONFIG_CAMERA_HEADLESS_UI
     ESP_ERROR_CHECK(display_backlight(false));
+#endif
     ESP_ERROR_CHECK(board_init());
+#if !CONFIG_CAMERA_HEADLESS_UI
     ESP_ERROR_CHECK(display_init());
+#endif
 #if CONFIG_CAMERA_LCD_TEST_ONLY
     ESP_LOGI(TAG, "LCD color bars only");
     return;
 #endif
+#if !CONFIG_CAMERA_HEADLESS_UI
     ESP_ERROR_CHECK(ui_display_init());
     ESP_ERROR_CHECK(ui_display_startup("STARTING..."));
     ESP_ERROR_CHECK(display_backlight(true));
+#endif
     ESP_LOGI(TAG,"Startup screen ready after %lu ms from app_main",(unsigned long)(now_ms()-boot_at));
 #if CONFIG_CAMERA_SD_TEST_ONLY
     ESP_LOGI(TAG, "SD-only diagnostic: camera and Wi-Fi have not been initialized");
@@ -328,7 +349,9 @@ void app_main(void)
     ESP_LOGI(TAG, "SD-only diagnostic finished: %s; reset to repeat", esp_err_to_name(sd_test));
     return;
 #endif
+#if !CONFIG_CAMERA_HEADLESS_UI
     ESP_ERROR_CHECK(jpeg_preview_init());
+#endif
     s_ui_lock = xSemaphoreCreateMutex();
     s_camera_lock = xSemaphoreCreateMutex();s_lcd_lock=xSemaphoreCreateMutex();
     s_storage = xSemaphoreCreateMutex();
@@ -353,7 +376,9 @@ void app_main(void)
     if (setting_error!=ESP_OK) { ESP_LOGW(TAG,"NVS load: %s; using defaults",esp_err_to_name(setting_error)); }
     ESP_ERROR_CHECK(xTaskCreate(buttons_and_leds, "keys_leds", 3072, NULL, 3, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
     camera_service_settings(s_ui.resolution, ui_jpeg_quality(&s_ui));
+#if !CONFIG_CAMERA_HEADLESS_UI
     ESP_ERROR_CHECK(ui_display_startup("CAMERA..."));
+#endif
     bool camera_ok = camera_service_init() == ESP_OK;
     sensor_t *initial_sensor=camera_ok?esp_camera_sensor_get():NULL;
     if(initial_sensor){
@@ -365,6 +390,7 @@ void app_main(void)
     // Show the first valid camera frame before SD mounting or Wi-Fi startup.
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
     if (camera_ok) {
+#if !CONFIG_CAMERA_HEADLESS_UI
         camera_fb_t *first=camera_service_get();
         if (first) {
             esp_err_t first_error=jpeg_preview_draw(first->buf,first->len);
@@ -373,6 +399,7 @@ void app_main(void)
                 ESP_LOGI(TAG,"First preview ready after %lu ms from app_main",(unsigned long)(now_ms()-boot_at));
             } else { camera_ok=false; }
         } else { camera_ok=false; }
+#endif
     }
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
     draw_ui();

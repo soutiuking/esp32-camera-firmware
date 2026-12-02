@@ -24,6 +24,17 @@ ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("LOCALAPPDATA", str(ROOT.parent / "tmp"))) / "esp32-camera-lab/data"
 PAGES = ["取景", "功能菜单", "照片回看", "拍摄设置", "设备信息"]
 
+class UiPhoto(C.Structure):
+    _fields_=[("session",C.c_uint32),("number",C.c_uint32),("width",C.c_uint16),("height",C.c_uint16)]
+
+class UiModel(C.Structure):
+    _fields_=[("page",C.c_int),("selected",C.c_int),("photo_index",C.c_int),("photo_count",C.c_int),
+        ("profile",C.c_int),("sensor",C.c_int),("resolution",C.c_int),("quality",C.c_int),("grid",C.c_int),("review",C.c_int),
+        ("card",C.c_int),("camera",C.c_int),("busy",C.c_int),("error",C.c_int),("notice",C.c_int),("battery",C.c_int),
+        ("fps10",C.c_int),("max_resolution",C.c_int),("preview_width",C.c_int),("preview_height",C.c_int),
+        ("wifi",C.c_int),("wifi_active",C.c_int),("wifi_error",C.c_int),("led1_percent",C.c_int),("led2_percent",C.c_int),("settings_error",C.c_int),
+        ("session",C.c_uint32),("number",C.c_uint32),("notice_until",C.c_uint32),("photo",UiPhoto)]
+
 def normalize_camera_url(value):
     value=value.strip()
     if not value:return None
@@ -108,6 +119,9 @@ class Lab:
         self.lib.lab_store_init.argtypes = [C.c_char_p]
         self.lib.lab_store_save.argtypes = [C.c_void_p, C.c_size_t]
         self.lib.lab_render.argtypes = [C.c_uint, C.POINTER(C.c_uint16), C.POINTER(C.c_uint8)]
+        self.lib.lab_remote_render_small.argtypes=[C.POINTER(UiModel),C.c_uint,C.POINTER(C.c_uint16),C.POINTER(C.c_uint8)]
+        self.lib.lab_ui_model_size.restype=C.c_uint
+        if self.lib.lab_ui_model_size()!=C.sizeof(UiModel):raise RuntimeError("Host UI model layout mismatch")
         self.lib.lab_settings_export.argtypes=[C.c_void_p]
         self.lib.lab_settings_import.argtypes=[C.c_void_p,C.c_uint]
         self.lib.lab_photo_valid.argtypes=[C.c_char_p]
@@ -323,6 +337,33 @@ class Lab:
         output=BytesIO();Image.fromarray(backdrop).save(output,"PNG")
         return output.getvalue()
 
+    def composite_remote_camera(self,jpeg,state):
+        model=UiModel()
+        model.page=int(state.get("page",0));model.selected=int(state.get("selected",0))
+        model.photo_index=int(state.get("photoIndex",0));model.photo_count=int(state.get("photoCount",0))
+        model.profile=int(state.get("profile",2));model.sensor=int(state.get("sensor",0))
+        dimensions={(320,240):0,(640,480):1,(800,600):2,(1600,1200):3,(1920,1080):4}
+        model.resolution=dimensions.get((int(state.get("width",320)),int(state.get("height",240))),0)
+        quality=int(state.get("quality",15));model.quality=0 if quality>=20 else 2 if quality<=10 else 1
+        model.grid=int(state.get("grid",0));model.review=int(state.get("review",1))
+        model.card=int(state.get("card",0));model.camera=int(state.get("camera",0));model.busy=int(state.get("busy",0))
+        model.error=int(state.get("error",0));model.notice=int(state.get("notice",0));model.battery=-1
+        model.fps10=int(float(state.get("fps",0))*10);model.max_resolution=int(state.get("maxResolution",4))
+        model.preview_width=int(state.get("previewWidth",320));model.preview_height=int(state.get("previewHeight",240))
+        model.wifi=int(state.get("wifi",1));model.wifi_active=int(state.get("wifiActive",0));model.wifi_error=int(state.get("wifiError",0))
+        model.led1_percent=int(state.get("led1Percent",20));model.led2_percent=int(state.get("led2Percent",20))
+        model.settings_error=int(state.get("settingsError",0));model.session=int(state.get("session",0));model.number=int(state.get("number",0))
+        model.notice_until=0;model.photo.session=int(state.get("session",0));model.photo.number=int(state.get("number",0))
+        with Image.open(BytesIO(jpeg)) as encoded:
+            camera=encoded.convert("RGB").resize((160,120),Image.Resampling.NEAREST)
+        backdrop=np.zeros((128,160,3),dtype=np.uint8);backdrop[4:124]=np.asarray(camera)
+        now=self.now();pixels=np.zeros(160*128,dtype=np.uint16);mask=np.zeros(160*128,dtype=np.uint8)
+        self.lib.lab_remote_render_small(C.byref(model),now,pixels.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+        rgb=np.stack(((((pixels>>11)&31)*255//31),(((pixels>>5)&63)*255//63),((pixels&31)*255//31)),axis=-1).astype(np.uint8).reshape(128,160,3)
+        backdrop[mask.reshape(128,160).astype(bool)]=rgb[mask.reshape(128,160).astype(bool)]
+        output=BytesIO();Image.fromarray(backdrop).save(output,"PNG")
+        return output.getvalue()
+
 class Handler(BaseHTTPRequestHandler):
     server_version="CameraLab/1.0"
     def log_message(self,*args):pass
@@ -411,6 +452,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,output.getvalue(),"image/png")
             except (ValueError,TypeError,KeyError) as error:
                 return self.send(502,str(error).encode(),"text/plain")
+        if path=="/api/remote/composite.png":
+            status,headers,raw_state=self.remote_response("/api/state")
+            if status!=200:return self.send(status,raw_state,"text/plain")
+            try:device_state=json.loads(raw_state)
+            except (ValueError,TypeError):return self.send(502,b"Invalid camera state","text/plain")
+            if not device_state.get("camera"):
+                return self.send(503,b"Camera is not detected; check camera power, flex orientation, SCCB and boot log","text/plain")
+            status,headers,jpeg=self.remote_response("/api/preview.jpg",timeout=5)
+            if status==200:self.server.remote_last_jpeg=jpeg
+            else:jpeg=getattr(self.server,"remote_last_jpeg",b"")
+            if not jpeg:return self.send(status,jpeg or b"Waiting for the first camera JPEG frame","text/plain")
+            try:return self.send(200,self.server.lab.composite_remote_camera(jpeg,device_state),"image/png")
+            except (OSError,ValueError,TypeError) as error:return self.send(502,str(error).encode(),"text/plain")
         with self.server.lab.lock:
             if path=="/api/state":return self.send(200,json.dumps(self.server.lab.state(),ensure_ascii=False).encode(),"application/json; charset=utf-8")
             if path=="/frame.png":
@@ -488,6 +542,7 @@ def main():
     lab=Lab(args.data)
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler);server.lab=lab
     server.remote_base=None;server.remote_lock=threading.Lock()
+    server.remote_last_jpeg=b""
     print(f"Camera UI Lab: http://127.0.0.1:{args.port}",flush=True)
     print(f"Virtual card: {lab.card_root}",flush=True)
     try:server.serve_forever()

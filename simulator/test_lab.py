@@ -287,6 +287,7 @@ class LabTests(unittest.TestCase):
     def test_wifi_host_connect_screen_photos_and_remote_keys(self):
         pressed=[]
         photo_id='SESSION_000001/IMG_000001_000001.JPG'
+        preview_output=BytesIO();Image.new('RGB',(320,240),(24,96,180)).save(preview_output,'JPEG',quality=85);preview_jpeg=preview_output.getvalue()
         from http.server import BaseHTTPRequestHandler
         class Camera(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
@@ -302,7 +303,7 @@ class LabTests(unittest.TestCase):
                     self.send_header("X-Screen-Width","2");self.send_header("X-Screen-Height","2")
                     self.send_header("X-Screen-Invert","1");self.send_header("X-Screen-Mirror-X","1");self.end_headers();self.wfile.write(content)
                 elif self.path.startswith('/api/preview.jpg'):
-                    content=b'camera-jpeg-frame';self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
+                    content=preview_jpeg;self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
                 elif self.path=='/api/photos':
                     content=json.dumps({"photos":[{"id":photo_id,"session":1,"number":1,"bytes":1234}],"more":False,"next":""}).encode()
                     self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
@@ -330,7 +331,12 @@ class LabTests(unittest.TestCase):
                     self.assertEqual(image.getpixel((1,0)),(0,255,255))
             with urlopen(base+'/api/remote/preview.jpg',timeout=3) as response:
                 self.assertEqual(response.headers.get_content_type(),'image/jpeg')
-                self.assertEqual(response.read(),b'camera-jpeg-frame')
+                self.assertEqual(response.read(),preview_jpeg)
+            if self.lab.supports_small:
+                with urlopen(base+'/api/remote/composite.png',timeout=3) as response:
+                    with Image.open(BytesIO(response.read())) as image:
+                        self.assertEqual(image.size,(160,128))
+                        self.assertNotEqual(image.getpixel((80,60)),(0,0,0))
             with urlopen(base+'/api/remote/photos',timeout=3) as response:self.assertEqual(json.load(response)["photos"][0]["id"],photo_id)
             photo_url=base+'/api/remote/photo?id='+quote(photo_id,safe='')
             with urlopen(photo_url,timeout=3) as response:self.assertEqual(response.read(),b"fake-jpeg")

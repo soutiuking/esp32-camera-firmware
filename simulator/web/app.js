@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 let previewMode=null;
 let state, sequence=Promise.resolve(), polling=false, lastEvent=-1, lastScreen=0, lastPhotos=0;
 let remotePhotoCursor='', remoteHasMore=false, remotePhotoCount=0;
-let remoteViewSource=localStorage.getItem('cameraViewSource')||'camera';
+let remoteViewSource=localStorage.getItem('cameraViewSourceV2')||'composite';
 const labels=[['菜单','相册','设置','拍照'],['返回','上移','下移','确认'],['返回','上一张','下一张','取景'],['返回','上移','下移','切换'],['返回','—','—','取景']];
 function toast(message){const el=$('#toast');el.textContent=message;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',2800);}
 function screenSize(width,height){
@@ -14,9 +14,10 @@ function screenSize(width,height){
 }
 function setRemoteFrameLabel(source){
   const camera=source==='camera';
-  $('#stage-kind').textContent=camera?'01 / LIVE CAMERA':'01 / LCD PIXEL MIRROR';
-  $('#render-source').textContent=camera?'OV'+(state?.sensor||'3660')+' JPEG 直传':'MCU RGB565 写屏数据';
-  $('#pixel-label').textContent=camera?'摄像头实时画面 · Wi-Fi JPEG':'LCD 实际写屏像素 · '+(previewMode==='st7735'?'160×128':'320×240');
+  const composite=source==='composite';
+  $('#stage-kind').textContent=composite?'01 / VIRTUAL LCD':camera?'01 / LIVE CAMERA':'01 / LCD PIXEL MIRROR';
+  $('#render-source').textContent=composite?'相机 JPEG + 固件共用 UI':'OV'+(state?.sensor||'3660')+' JPEG 直传';
+  $('#pixel-label').textContent=composite?'无实体屏幕 · 模拟 ST7735 显示 · 160×128':camera?'摄像头实时画面 · Wi-Fi JPEG':'读取物理 LCD 像素';
 }
 function setMode(mode){
   const host=mode==='host';$('#operation-mode').value=host?'host':'simulator';
@@ -102,6 +103,13 @@ async function updateRemoteCamera(){
   await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{screenSize(image.naturalWidth,image.naturalHeight);resolve();};image.onerror=()=>reject(new Error('相机返回的 JPEG 无法解码'));image.src=url;});
   $('#screen').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
 }
+async function updateRemoteComposite(){
+  const response=await fetch('/api/remote/composite.png?ts='+Date.now(),{cache:'no-store'});
+  if(!response.ok)throw new Error(await response.text()||('虚拟屏幕帧不可用（HTTP '+response.status+'）'));
+  const url=URL.createObjectURL(await response.blob()),old=$('#screen').src;
+  await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{screenSize(image.naturalWidth,image.naturalHeight);resolve();};image.onerror=()=>reject(new Error('虚拟屏幕图像无法解码'));image.src=url;});
+  $('#screen').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);
+}
 async function poll(){
   if(polling)return;polling=true;
   try{
@@ -109,13 +117,15 @@ async function poll(){
     const response=await fetch(remote?'/api/remote/state':'/api/state',{cache:'no-store'});
     if(!response.ok)throw new Error(await response.text()||('HTTP '+response.status));
     const next=await response.json();render(next);
-    if(remote&&Date.now()-lastScreen>(remoteViewSource==='camera'?500:500)){
+    if(remote&&Date.now()-lastScreen>250){
       try{
-        if(remoteViewSource==='camera')await updateRemoteCamera();else await updateRemoteScreen();
+        if(remoteViewSource==='camera')await updateRemoteCamera();
+        else if(remoteViewSource==='composite')await updateRemoteComposite();
+        else await updateRemoteScreen();
         lastScreen=Date.now();setRemoteFrameLabel(remoteViewSource);
       }catch(error){
         $('#screen').src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="100%" height="100%" fill="#080e0d"/><text x="50%" y="46%" fill="#e9eee2" text-anchor="middle" font-size="20">摄像头画面暂不可用</text><text x="50%" y="54%" fill="#9fa994" text-anchor="middle" font-size="14">'+String(error.message).replace(/[<&>]/g,' ')+'</text></svg>');
-        $('#pixel-label').textContent='没有使用模拟背景 · 等待相机 JPEG 帧';
+        $('#pixel-label').textContent='没有使用模拟背景 · '+String(error.message).slice(0,120);
       }
     }
     else if(!remote)await updateFrame();
@@ -187,7 +197,7 @@ $('#operation-mode').addEventListener('change',event=>{
 });
 $('#connect-camera').addEventListener('click',connectCamera);
 $('#host-view-source').value=remoteViewSource;
-$('#host-view-source').addEventListener('change',event=>{remoteViewSource=event.target.value;localStorage.setItem('cameraViewSource',remoteViewSource);lastScreen=0;setRemoteFrameLabel(remoteViewSource);});
+$('#host-view-source').addEventListener('change',event=>{remoteViewSource=event.target.value;localStorage.setItem('cameraViewSourceV2',remoteViewSource);lastScreen=0;setRemoteFrameLabel(remoteViewSource);});
 $('#refresh-photos').addEventListener('click',()=>refreshPhotos(true).catch(error=>toast('相册读取失败：'+error.message)));
 $('#load-more-photos').addEventListener('click',()=>refreshPhotos(false).catch(error=>toast('读取更多照片失败：'+error.message)));
 document.querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>press(Number(button.dataset.key))));

@@ -10,6 +10,6 @@
 .\tools\build.ps1 -Action monitor -Port COM5
 ```
 
-产物只在 `build/n16r8_psram/`。OV3660 拍照尺寸最高可选 1920×1080（FHD），JPEG 接收缓冲为 1.5 MiB；预览仍保持 QVGA，不影响网页/屏幕预览配置。上位机热点为 `S3-CAMERA`，密码 `camera-s3`，网页地址 `http://192.168.4.1/`。无需接 LCD：网页 `/api/preview.jpg` 提供相机 JPEG 预览。本地模拟器上位机通过 Wi‑Fi 可远程发送 K1–K4，显示相机画面、可选读取 LCD 实际 RGB565 写屏镜像及 SD 卡照片；镜像接口为 `/api/screen.raw`，按键接口为 `POST /api/key`。首次刷写新固件会把旧版 NVS Wi-Fi 关闭值迁移为开启；之后设置菜单中手动关闭仍会保存。
+产物只在 `build/n16r8_psram/`。OV3660 拍照尺寸最高可选 1920×1080（FHD），JPEG 接收缓冲为 1.5 MiB。R8 默认启用无屏预览：不初始化 LCD、跳过 MCU 屏幕 JPEG 解码，相机帧直接交给 Wi‑Fi；上位机“虚拟屏幕”使用固件共用 UI C 代码，将 320×240 实时画面缩放并叠加到 ST7735 160×128 界面。摄像头安装方向配置为水平镜像+垂直翻转（180°）。热点为 `S3-CAMERA`，密码 `camera-s3`，设备网页地址 `http://192.168.4.1/`。本地模拟器上位机可远程发送 K1–K4、显示虚拟屏幕并浏览 SD 照片。设备 API：`/api/preview.jpg` 为 JPEG 预览，`/api/screen.raw` 为物理 LCD 镜像（仅连接 LCD 时可用），`POST /api/key` 接收远程按键。
 
 板卡引脚、屏幕配置及硬件验证限制见 [HARDWARE.md](HARDWARE.md)。UART 监视提供日志；源码断点需要 ESP-Prog/JTAG 调试器和额外 OpenOCD 配置。

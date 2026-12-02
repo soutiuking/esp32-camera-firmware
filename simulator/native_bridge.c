@@ -19,6 +19,7 @@ static ui_button_t s_buttons[4];
 static photo_store_t s_store;
 static photo_saved_t s_saved;
 static unsigned s_presses[4];
+EXPORT unsigned lab_ui_model_size(void) { return sizeof(ui_model_t); }
 
 EXPORT void lab_reset(int profile, unsigned now)
 {
@@ -55,6 +56,17 @@ EXPORT void lab_gallery(int count, int index, unsigned session, unsigned number,
 EXPORT void lab_error(int error) { s_ui.error = error; }
 EXPORT void lab_render(unsigned now, uint16_t *pixels, uint8_t *mask)
 { ui_render_region(&s_ui, now, 0, 240, pixels, mask); }
+EXPORT void lab_remote_render_small(const ui_model_t *ui,unsigned now,uint16_t *pixels,uint8_t *mask)
+{
+#ifdef UI_HAS_SMALL_DISPLAY
+    if (!ui || !pixels || !mask) { return; }
+    ui_model_t saved=s_ui;s_ui=*ui;
+    ui_render_small_region(&s_ui,now,0,128,pixels,mask);
+    s_ui=saved;
+#else
+    (void)ui;(void)now;(void)pixels;(void)mask;
+#endif
+}
 EXPORT const char *lab_state(unsigned now)
 {
     static char json[2048];
