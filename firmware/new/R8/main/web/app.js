@@ -1,17 +1,30 @@
 const $=s=>document.querySelector(s);
-let status=null, photos=[], selected=new Map(), cursor='', more=false, listing=false, previousShot='', lastLive=0, streamActive=false;
+let status=null, photos=[], selected=new Map(), cursor='', more=false, listing=false, previousShot='', lastLive=0, streamActive=false, streamReady=false, streamTimeout=0, streamFallback=false;
 const pages=['实时取景','功能菜单','照片回看','设备设置','设备信息'];
 const errors=['','未检测到存储卡','存储卡已满','摄像头未连接','照片保存失败','照片读取失败'];
 const fileUrl=(id,download=false)=>`/api/photo?id=${encodeURI(id)}${download?'&download=1':''}`;
 function toast(value){$('#toast').textContent=value;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3000);}
+function stopStream(){clearTimeout(streamTimeout);$('#live').removeAttribute('src');streamActive=false;streamReady=false;}
+function fallbackStream(reason){
+ if(!streamActive||streamReady)return;
+ stopStream();streamFallback=true;lastLive=0;
+ $('#view-caption').textContent='视频流'+reason+'，已切换为快照预览';
+}
 function bytes(n){return n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(2)} MB`;}
 function selectCount(){$('#selected-count').textContent=selected.size;$('#download-selected').disabled=!selected.size;$('#select-page').checked=photos.length>0&&photos.every(p=>selected.has(p.id));}
 function updateState(s){
  status=s;$('#dot').classList.add('online');$('#connection').textContent=s.simulation?'本地模拟设备':'已连接相机';
  $('#module').textContent=s.profile===1?'N16R2 / 2 MB PSRAM':s.profile===2?'N16R8 / 8 MB PSRAM':'N16R8 / DRAM';$('#sensor').textContent=`OV${s.sensor}`;
  const shouldStream=!s.simulation&&s.wifiActive&&s.camera&&s.page===0&&!s.busy;
- if(shouldStream&&!streamActive){$('#live').src=`${location.protocol}//${location.hostname}:81/api/stream.mjpg?ts=${Date.now()}`;streamActive=true;}
- else if(!shouldStream&&streamActive){$('#live').removeAttribute('src');streamActive=false;}
+ if(shouldStream&&!streamActive&&!streamFallback){
+  streamActive=true;streamReady=false;
+  const image=$('#live');
+  image.onerror=()=>fallbackStream('连接失败');
+  image.onload=()=>{streamReady=true;clearTimeout(streamTimeout);};
+  image.src=location.protocol+'//'+location.hostname+':81/api/stream.mjpg?ts='+Date.now();
+  streamTimeout=setTimeout(()=>fallbackStream('连接超时'),4000);
+ }
+ else if(!shouldStream){if(streamActive)stopStream();streamFallback=false;}
  $('#status').textContent=s.busy?'正在保存照片':s.error?errors[s.error]:s.camera?'相机就绪':'等待摄像头';
  $('#page').textContent=pages[s.page]||'相机状态';$('#resolution').textContent=`${s.width} × ${s.height}`;
  $('#quality').textContent=`Q${s.quality}`;$('#fps').textContent=s.simulation?'实板待测':`${Number(s.fps).toFixed(1)} FPS`;
@@ -19,15 +32,23 @@ function updateState(s){
  $('#persist').textContent=s.settingsError?'保存失败，请重试':'自动保存';
  for(const i of [1,2]){$(`#brightness${i}`).textContent=`${s[`led${i}Percent`]}%`;$(`#led${i}`).style.opacity=s[`led${i}`]?Math.max(.1,s[`led${i}Percent`]/100):.08;}
  $('#preview').textContent=`${s.previewWidth} × ${s.previewHeight} / Q${s.previewQuality}`;
- $('#view-caption').textContent=s.simulation?'本地示例画面 · 与相机共用 UI 核心':s.page===0?'相机实时 MJPEG 视频流':'相机已暂停取景';
+ $('#view-caption').textContent=s.simulation?'本地示例画面 · 与相机共用 UI 核心':s.page===0?(streamFallback?'JPEG 快照预览 · MJPEG 视频流不可用':'相机实时 MJPEG 视频流'):'相机已暂停取景';
  if(s.simulation){$('#source-note').textContent='本地上位机预览 · 示例图像；设备操作请在单独的测试台完成。';$('#footer-note').textContent='UI 与设备逻辑共用 C 代码；Wi-Fi 及电气时序仍需实板验证。';}
+ else if(s.page!==0||s.busy||!s.camera||!s.wifiActive){streamFallback=false;}
  const shot=`${s.session}/${s.number}/${s.card}/${s.wifiActive}`;if(!s.busy&&previousShot!==shot){previousShot=shot;loadPhotos(true);}
 }
 async function tick(){
  try{const response=await fetch('/api/state',{cache:'no-store'});if(!response.ok)throw Error();updateState(await response.json());
-   if(status.simulation&&status.wifiActive&&status.camera&&status.page===0&&!status.busy&&Date.now()-lastLive>2500){lastLive=Date.now();const image=await fetch('/api/preview.jpg',{cache:'no-store'});if(image.ok){const url=URL.createObjectURL(await image.blob());const old=$('#live').src;$('#live').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);}}
+   if(status.wifiActive&&status.camera&&status.page===0&&!status.busy&&Date.now()-lastLive>(streamFallback?700:2500)){
+    lastLive=Date.now();
+    if(status.simulation||streamFallback){
+     const image=await fetch('/api/preview.jpg?ts='+Date.now(),{cache:'no-store'});
+     if(image.ok){const url=URL.createObjectURL(await image.blob());const old=$('#live').src;$('#live').src=url;if(old.startsWith('blob:'))URL.revokeObjectURL(old);if(streamFallback)$('#view-caption').textContent='JPEG 快照预览 · MJPEG 视频流不可用';}
+     else if(streamFallback)$('#view-caption').textContent='快照暂不可用（HTTP '+image.status+'），正在重试';
+    }
+   }
  }catch{$('#dot').classList.remove('online');$('#connection').textContent='连接中断，请检查相机热点';}
- setTimeout(tick,1300);
+ setTimeout(tick,streamFallback?700:1300);
 }
 function photoCard(photo){
  const article=document.createElement('article');article.className='photo';article.dataset.id=photo.id;
