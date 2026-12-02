@@ -17,7 +17,7 @@
 static const char *TAG="camera_web";
 static SemaphoreHandle_t s_storage, s_status_lock, s_preview_lock, s_preview_done;
 static ui_model_t s_status;
-static httpd_handle_t s_http;
+static httpd_handle_t s_http, s_stream_http;
 static bool s_initialized, s_active;
 static volatile bool s_preview_requested;
 static uint8_t *s_preview;
@@ -146,6 +146,46 @@ static esp_err_t preview_handler(httpd_req_t *r)
     esp_err_t result=s_preview_size ? httpd_resp_send(r,(const char *)s_preview,s_preview_size) : unavailable(r,"Preview frame too large");
     xSemaphoreGive(s_preview_lock);return result;
 }
+static esp_err_t stream_handler(httpd_req_t *r)
+{
+    if (!s_active) { return unavailable(r,"Wi-Fi disabled"); }
+    if (!s_preview) {
+        bool psram=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
+        s_preview_capacity=psram ? 65536 : 24576;
+        uint32_t caps=MALLOC_CAP_8BIT|(psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
+        s_preview=heap_caps_malloc(s_preview_capacity,caps);
+        if (!s_preview) { return unavailable(r,"Low memory"); }
+    }
+    httpd_resp_set_type(r,"multipart/x-mixed-replace;boundary=frame");
+    httpd_resp_set_hdr(r,"Cache-Control","no-store, no-cache, must-revalidate");
+    httpd_resp_set_hdr(r,"Access-Control-Allow-Origin","*");
+    esp_err_t result=ESP_OK;
+    while (s_active) {
+        xSemaphoreTake(s_status_lock,portMAX_DELAY);
+        bool running=s_status.page==UI_LIVE && !s_status.busy && s_status.camera;
+        xSemaphoreGive(s_status_lock);
+        if (!running) { break; }
+        xSemaphoreTake(s_preview_done,0);
+        s_preview_requested=true;
+        if (xSemaphoreTake(s_preview_done,pdMS_TO_TICKS(1200))!=pdTRUE) {
+            s_preview_requested=false;
+            continue;
+        }
+        if (xSemaphoreTake(s_preview_lock,pdMS_TO_TICKS(100))!=pdTRUE) { continue; }
+        if (s_preview_size) {
+            char part[96];
+            int length=snprintf(part,sizeof(part),"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",(unsigned)s_preview_size);
+            result=length>0 && length<(int)sizeof(part) ? httpd_resp_send_chunk(r,part,length) : ESP_FAIL;
+            if (result==ESP_OK) { result=httpd_resp_send_chunk(r,(const char *)s_preview,s_preview_size); }
+            if (result==ESP_OK) { result=httpd_resp_send_chunk(r,"\r\n",2); }
+        }
+        xSemaphoreGive(s_preview_lock);
+        if (result!=ESP_OK) { break; }
+        vTaskDelay(1);
+    }
+    if (result==ESP_OK) { httpd_resp_send_chunk(r,NULL,0); }
+    return result;
+}
 esp_err_t web_service_init(SemaphoreHandle_t storage_lock)
 {
     s_storage=storage_lock;
@@ -168,6 +208,7 @@ esp_err_t web_service_wifi(bool enabled)
     if (enabled==s_active) { return ESP_OK; }
     if (!enabled) {
         s_active=false;s_preview_requested=false;
+        if (s_stream_http) { httpd_stop(s_stream_http);s_stream_http=NULL; }
         if (s_http) { httpd_stop(s_http);s_http=NULL; }
         esp_err_t error=esp_wifi_stop();
         if (s_initialized) { esp_wifi_deinit();s_initialized=false; }
@@ -200,8 +241,13 @@ esp_err_t web_service_wifi(bool enabled)
     for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i) {
         error=httpd_register_uri_handler(s_http,&handlers[i]);if (error!=ESP_OK) { goto fail; }
     }
+    httpd_config_t stream=http;stream.server_port=81;stream.ctrl_port=32770;stream.max_open_sockets=2;
+    error=httpd_start(&s_stream_http,&stream);if (error!=ESP_OK) { goto fail; }
+    const httpd_uri_t stream_uri={.uri="/api/stream.mjpg",.method=HTTP_GET,.handler=stream_handler};
+    error=httpd_register_uri_handler(s_stream_http,&stream_uri);if (error!=ESP_OK) { goto fail; }
     s_active=true;ESP_LOGI(TAG,"Wi-Fi AP S3-CAMERA, password camera-s3, http://192.168.4.1");return ESP_OK;
 fail:
+    if (s_stream_http) { httpd_stop(s_stream_http);s_stream_http=NULL; }
     if (s_http) { httpd_stop(s_http);s_http=NULL; }
     esp_wifi_stop();esp_wifi_deinit();s_initialized=false;return error;
 }
