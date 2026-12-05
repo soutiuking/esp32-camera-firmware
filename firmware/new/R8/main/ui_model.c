@@ -16,6 +16,7 @@ void ui_init(ui_model_t *ui, int profile)
     ui->quality = 2;
     ui->grid = 0;
     ui->review = 1;
+    ui->show_osd = 1;
     ui->wifi = 1;
     ui->battery = -1; // No fabricated battery reading on the board.
     ui->max_resolution = profile ? 4 : 0;
@@ -111,6 +112,7 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
             if (ui->selected == 4) { ui->wifi = !ui->wifi; }
             if (ui->selected == 5) { ui->led1_percent = (ui->led1_percent + 10) % 110; }
             if (ui->selected == 6) { ui->led2_percent = (ui->led2_percent + 10) % 110; }
+            if (ui->selected == 7) { ui->show_osd = !ui->show_osd; }
             return UI_ACT_APPLY;
         }
     }
@@ -121,10 +123,11 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
 void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES])
 {
     memset(output, 0, UI_SETTINGS_BYTES);
-    output[0] = 'S'; output[1] = '3'; output[2] = 5;
+    output[0] = 'S'; output[1] = '3'; output[2] = 6;
     output[3] = ui->resolution; output[4] = ui->quality;
     output[5] = ui->grid; output[6] = ui->review; output[7] = ui->wifi;
     output[8] = ui->led1_percent; output[9] = ui->led2_percent;
+    output[11] = !!ui->show_osd;
     uint32_t checksum = 2166136261U;
     for (int i = 0; i < 16; ++i) { checksum = (checksum ^ output[i]) * 16777619U; }
     for (int i = 0; i < 4; ++i) { output[16 + i] = checksum >> (i * 8); }
@@ -133,7 +136,8 @@ void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES])
 bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
 {
     if (size != UI_SETTINGS_BYTES || data[0] != 'S' || data[1] != '3' ||
-        (data[2] < 1 || data[2] > 5) || (data[2] == 4 && data[10] > 3) ||
+        (data[2] < 1 || data[2] > 6) || (data[2] == 4 && data[10] > 3) ||
+        (data[2] >= 6 && data[11] > 1) ||
         data[3] > 4 || data[4] > 2 || data[5] > 1 || data[6] > 1 || data[7] > 1 ||
         data[8] > 100 || data[9] > 100) { return false; }
     uint32_t checksum = 2166136261U, stored = 0;
@@ -146,6 +150,7 @@ bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
     // Defaults apply only when no valid settings record exists.
     ui->wifi = data[7];
     ui->led1_percent = data[8]; ui->led2_percent = data[9];
+    ui->show_osd = data[2] >= 6 ? data[11] : 1;
     return true;
 }
 
@@ -160,13 +165,13 @@ int ui_status_json(const ui_model_t *ui, uint32_t now, char *output, unsigned ca
         "\"photoIndex\":%d,\"photoCount\":%d,\"photoSession\":%lu,\"photoNumber\":%lu,\"session\":%lu,\"number\":%lu,"
         "\"led1\":%d,\"led2\":%d,\"led1Percent\":%d,\"led2Percent\":%d,"
         "\"wifi\":%d,\"wifiActive\":%d,\"wifiError\":%d,\"settingsError\":%d,"
-        "\"fps\":%d.%d,\"previewWidth\":%d,\"previewHeight\":%d,\"previewQuality\":%d,\"rotation\":270,\"rotationFixed\":true}",
+        "\"fps\":%d.%d,\"previewWidth\":%d,\"previewHeight\":%d,\"previewQuality\":%d,\"rotation\":270,\"rotationFixed\":true,\"showOsd\":%d,\"settingsCount\":%d}",
         ui->page,ui->selected,ui->profile,ui->sensor,ui->card,ui->camera,ui->busy,ui->error,ui->notice,
         width,height,ui_jpeg_quality(ui),ui->grid,ui->review,ui->photo_index,ui->photo_count,
         (unsigned long)ui->photo.session,(unsigned long)ui->photo.number,
         (unsigned long)ui->session,(unsigned long)ui->number,led1,led2,ui->led1_percent,ui->led2_percent,
         ui->wifi,ui->wifi_active,ui->wifi_error,ui->settings_error,ui->fps10 / 10,ui->fps10 % 10,
-        ui->preview_width,ui->preview_height,CONFIG_CAMERA_PREVIEW_JPEG_QUALITY);
+        ui->preview_width,ui->preview_height,CONFIG_CAMERA_PREVIEW_JPEG_QUALITY,ui->show_osd,UI_SETTINGS_COUNT);
 }
 
 void ui_capture_result(ui_model_t *ui, int error, uint32_t session, uint32_t number, uint32_t now)

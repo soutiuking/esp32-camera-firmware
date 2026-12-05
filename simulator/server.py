@@ -35,6 +35,9 @@ class UiModel(C.Structure):
         ("wifi",C.c_int),("wifi_active",C.c_int),("wifi_error",C.c_int),("led1_percent",C.c_int),("led2_percent",C.c_int),("settings_error",C.c_int),
         ("session",C.c_uint32),("number",C.c_uint32),("notice_until",C.c_uint32),("photo",UiPhoto)]
 
+class UiModelOsd(UiModel):
+    _fields_=[("show_osd",C.c_int)]
+
 def normalize_camera_url(value):
     value=value.strip()
     if not value:return None
@@ -130,9 +133,11 @@ class Lab:
         self.lib.lab_store_init.argtypes = [C.c_char_p]
         self.lib.lab_store_save.argtypes = [C.c_void_p, C.c_size_t]
         self.lib.lab_render.argtypes = [C.c_uint, C.POINTER(C.c_uint16), C.POINTER(C.c_uint8)]
-        self.lib.lab_remote_render_small.argtypes=[C.POINTER(UiModel),C.c_uint,C.POINTER(C.c_uint16),C.POINTER(C.c_uint8)]
         self.lib.lab_ui_model_size.restype=C.c_uint
-        if self.lib.lab_ui_model_size()!=C.sizeof(UiModel):raise RuntimeError("Host UI model layout mismatch")
+        model_size=self.lib.lab_ui_model_size()
+        self.model_type=UiModelOsd if model_size==C.sizeof(UiModelOsd) else UiModel
+        if model_size!=C.sizeof(self.model_type):raise RuntimeError("Host UI model layout mismatch")
+        self.lib.lab_remote_render_small.argtypes=[C.POINTER(self.model_type),C.c_uint,C.POINTER(C.c_uint16),C.POINTER(C.c_uint8)]
         self.lib.lab_settings_export.argtypes=[C.c_void_p]
         self.lib.lab_settings_import.argtypes=[C.c_void_p,C.c_uint]
         self.lib.lab_photo_valid.argtypes=[C.c_char_p]
@@ -359,7 +364,8 @@ class Lab:
         return output.getvalue()
 
     def composite_remote_camera(self,jpeg,state):
-        model=UiModel()
+        model=self.model_type()
+        if isinstance(model,UiModelOsd):model.show_osd=int(state.get("showOsd",1))
         model.page=int(state.get("page",0));model.selected=int(state.get("selected",0))
         model.photo_index=int(state.get("photoIndex",0));model.photo_count=int(state.get("photoCount",0))
         model.profile=int(state.get("profile",2));model.sensor=int(state.get("sensor",0))

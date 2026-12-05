@@ -71,12 +71,14 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
             box(p, 23, 91, 274, 1, MUTED); box(p, 23, 155, 274, 1, MUTED);
         }
         if (!ui->camera) { heading(p, "等待摄像头", "请检查排线与供电"); }
-        int width, height; ui_photo_size(ui, &width, &height);
-        box(p, 8, 193, 304, 19, BG);
-        snprintf(label, sizeof(label), "%dx%d  Q%d", width, height, ui_jpeg_quality(ui));
-        text(p, 12, 194, label, TEXT);
-        snprintf(label, sizeof(label), "%d.%d FPS", ui->fps10 / 10, ui->fps10 % 10);
-        text(p, 224, 194, label, ACCENT);
+        if(ui->show_osd) {
+            int width, height; ui_photo_size(ui, &width, &height);
+            box(p, 8, 193, 304, 19, BG);
+            snprintf(label, sizeof(label), "%dx%d  Q%d", width, height, ui_jpeg_quality(ui));
+            text(p, 12, 194, label, TEXT);
+            snprintf(label, sizeof(label), "%d.%d FPS", ui->fps10 / 10, ui->fps10 % 10);
+            text(p, 224, 194, label, ACCENT);
+        }
         footer(p, "菜单", "相册", "设置", "拍照");
     } else if (ui->page == UI_MENU) {
         heading(p, "选择功能", "用 K2 / K3 移动，K4 确认");
@@ -91,7 +93,7 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
     } else if (ui->page == UI_SETTINGS) {
         snprintf(label, sizeof(label), "设置 %d/%d", ui->selected + 1, UI_SETTINGS_COUNT);
         heading(p, label, ui->settings_error ? "保存失败，设置暂未持久化" : "自动保存，断电后保留");
-        const char *names[] = {"照片尺寸", "照片质量", "构图网格", "拍后回看", "WiFi 热点", "LED1 亮度", "LED2 亮度"};
+        const char *names[] = {"照片尺寸", "照片质量", "构图网格", "拍后回看", "WiFi 热点", "LED1 亮度", "LED2 亮度", "取景信息"};
         int first = ui->selected < 4 ? 0 : ui->selected - 3;
         for (int i = 0; i < 4; ++i) {
             int item = first + i, y = 84 + i * 31;
@@ -104,6 +106,7 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
             if (item == 3) { snprintf(label, sizeof(label), "%s", ui->review ? "开启" : "关闭"); }
             if (item == 4) { snprintf(label, sizeof(label), "%s", ui->wifi_error ? "失败" : ui->wifi_active ? "已开启" : ui->wifi ? "启动中" : "关闭"); }
             if (item == 5 || item == 6) { snprintf(label, sizeof(label), "%d%%", item == 5 ? ui->led1_percent : ui->led2_percent); }
+            if (item == 7) { snprintf(label, sizeof(label), "%s", ui->show_osd ? "开启" : "关闭"); }
             text(p, 210, y + 5, label, color);
         }
         footer(p, "返回", "上移", "下移", "切换");

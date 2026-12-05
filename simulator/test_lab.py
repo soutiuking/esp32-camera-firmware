@@ -72,7 +72,7 @@ class LabTests(unittest.TestCase):
         if not self.lab.native_state().get('rotationFixed'):self.skipTest('Selected firmware has no fixed orientation')
         self.assertEqual(self.lab.state()['rotation'],270)
         self.key(3)
-        for _ in range(7):self.key(3)
+        for _ in range(self.lab.state().get('settingsCount',7)):self.key(3)
         self.assertEqual(self.lab.state()['selected'],0)
         self.key(1);self.lab.reset()
         self.assertEqual(self.lab.state()['rotation'],270)
@@ -82,6 +82,42 @@ class LabTests(unittest.TestCase):
         rotated=rotate_preview(image,270,True)
         self.assertEqual(rotated.size,(320,240))
         self.assertEqual(rotated.getpixel((1,1)),(0,128,0))
+
+    def test_osd_toggle_masks_and_persistence(self):
+        if 'showOsd' not in self.lab.native_state():self.skipTest('Selected firmware has no OSD toggle')
+        self.assertEqual(self.lab.state()['showOsd'],1)
+        def check_masks(visible):
+            for small in (False,True):
+                if small and not self.lab.supports_small:continue
+                w,h=(160,128) if small else (320,240)
+                pixels=np.zeros(w*h,dtype=np.uint16);mask=np.zeros(w*h,dtype=np.uint8)
+                if small:
+                    self.lab.lib.lab_render_small(self.lab.now(),0,h,pixels.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+                    region=mask.reshape(h,w)[92:112]
+                else:
+                    self.lab.lib.lab_render(self.lab.now(),pixels.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+                    region=mask.reshape(h,w)[193:212,8:312]
+                self.assertEqual(bool(region.any()),visible)
+                self.assertTrue(mask.reshape(h,w)[:20].any())
+                self.assertTrue(mask.reshape(h,w)[-16:].any())
+        check_masks(True)
+        original=self.lab.state()
+        self.setting(7)
+        self.assertEqual(self.lab.state()['showOsd'],0)
+        self.assertEqual(self.lab.state()['width'],original['width'])
+        self.assertEqual(self.lab.state()['quality'],original['quality'])
+        check_masks(False)
+        self.lab.reset();self.assertEqual(self.lab.state()['showOsd'],0);check_masks(False)
+        self.setting(7);self.lab.reset()
+        self.assertEqual(self.lab.state()['showOsd'],1);check_masks(True)
+        # An old settings record defaults to the previous visible OSD behavior.
+        settings=bytearray((self.lab.data/'settings.bin').read_bytes())
+        settings[2]=5;settings[11]=0
+        checksum=2166136261
+        for value in settings[:16]:checksum=((checksum^value)*16777619)&0xffffffff
+        settings[16:20]=checksum.to_bytes(4,'little')
+        (self.lab.data/'settings.bin').write_bytes(settings)
+        self.lab.reset();self.assertEqual(self.lab.state()['showOsd'],1)
 
     def test_gallery_confirm_cancel_and_delete(self):
         if not self.lab.lib.lab_has_gallery_delete():self.skipTest('Selected firmware has no gallery delete')
@@ -176,9 +212,10 @@ class LabTests(unittest.TestCase):
         np.testing.assert_array_equal(native.reshape(128,160)[2:18,34:82]==0xffff,
                                       large.reshape(240,320)[6:22,54:102]==0xef7c)
         self.key(3)
-        for row in range(7):
+        setting_count=self.lab.state().get('settingsCount',7)
+        for row in range(setting_count):
             check()
-            if row<6:self.key(3)
+            if row<setting_count-1:self.key(3)
         self.key(1);self.key(1)
         for row in range(4):
             check()

@@ -19,6 +19,7 @@ typedef struct {
     int wifi, wifi_active, wifi_error, led1_percent, led2_percent, settings_error;
     uint32_t session, number, notice_until;
     ui_photo_t photo;
+    int show_osd;
 } ui_model_t;
 
 void ui_init(ui_model_t *ui, int profile);
@@ -28,7 +29,7 @@ void ui_capture_result(ui_model_t *ui, int error, uint32_t session, uint32_t num
 void ui_leds(const ui_model_t *ui, uint32_t now, int *led1, int *led2);
 void ui_photo_size(const ui_model_t *ui, int *width, int *height);
 int ui_jpeg_quality(const ui_model_t *ui);
-enum { UI_SETTINGS_COUNT = 7, UI_SETTINGS_BYTES = 20 };
+enum { UI_SETTINGS_COUNT = 8, UI_SETTINGS_BYTES = 20 };
 // Stable versioned storage format, independent of compiler struct packing.
 void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES]);
 bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size);

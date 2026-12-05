@@ -29,11 +29,16 @@ int main(void) {
     ui_init(&restored,1);
     assert(ui_settings_decode(&restored,settings,sizeof(settings)));
     assert(restored.resolution == 4);
-    assert(UI_SETTINGS_COUNT==7);
-    ui.page=UI_SETTINGS;ui.selected=6;
+    assert(UI_SETTINGS_COUNT==8 && ui.show_osd==1);
+    ui.page=UI_SETTINGS;ui.selected=7;
+    assert(ui_key(&ui,UI_KEY4,0)==UI_ACT_APPLY && ui.show_osd==0);
     assert(ui_key(&ui,UI_KEY3,1)==UI_ACT_NONE && ui.selected==0);
     ui_settings_encode(&ui,settings);
-    assert(settings[2]==5 && settings[10]==0);
+    assert(settings[2]==6 && settings[10]==0 && settings[11]==0);
+    assert(ui_settings_decode(&restored,settings,sizeof(settings)) && !restored.show_osd);
+    settings[11]=2;
+    assert(!ui_settings_decode(&restored,settings,sizeof(settings)) && !restored.show_osd);
+    settings[11]=0;
     /* Legacy rotation bytes are ignored, while Wi-Fi and quality survive. */
     for(unsigned turn=0;turn<4;++turn) {
         settings[2]=4;settings[7]=0;settings[4]=1;settings[10]=turn;
@@ -41,9 +46,16 @@ int main(void) {
         for(int i=0;i<16;++i)sum=(sum^settings[i])*16777619U;
         for(int i=0;i<4;++i)settings[16+i]=sum>>(i*8);
         assert(ui_settings_decode(&restored,settings,sizeof(settings)));
-        assert(restored.wifi==0 && restored.quality==1);
+        assert(restored.wifi==0 && restored.quality==1 && restored.show_osd==1);
         char state[2048];ui_status_json(&restored,0,state,sizeof(state));
         assert(strstr(state,"\"rotation\":270") && strstr(state,"\"rotationFixed\":true"));
+    }
+    for(unsigned version=1;version<=5;++version) {
+        settings[2]=version;settings[10]=0;settings[11]=0;
+        uint32_t sum=2166136261U;
+        for(int i=0;i<16;++i)sum=(sum^settings[i])*16777619U;
+        for(int i=0;i<4;++i)settings[16+i]=sum>>(i*8);
+        assert(ui_settings_decode(&restored,settings,sizeof(settings)) && restored.show_osd==1);
     }
     ui_init(&ui,0);
     assert(ui.max_resolution == 0);

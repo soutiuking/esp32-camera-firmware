@@ -72,11 +72,13 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
         if (!ui->camera) {
             text(p,10,36,"等待摄像头",TEXT);text(p,10,58,"检查排线供电",MUTED);
         }
-        int w,h;ui_photo_size(ui,&w,&h);
-        box(p,0,92,160,20,BG);
-        snprintf(value,sizeof(value),"%dx%d",w,h);text(p,2,94,value,TEXT);
-        snprintf(value,sizeof(value),"Q%d",ui_jpeg_quality(ui));text(p,76,94,value,MUTED);
-        snprintf(value,sizeof(value),"%d.%d",ui->fps10/10,ui->fps10%10);text(p,112,94,value,ACCENT);
+        if(ui->show_osd) {
+            int w,h;ui_photo_size(ui,&w,&h);
+            box(p,0,92,160,20,BG);
+            snprintf(value,sizeof(value),"%dx%d",w,h);text(p,2,94,value,TEXT);
+            snprintf(value,sizeof(value),"Q%d",ui_jpeg_quality(ui));text(p,76,94,value,MUTED);
+            snprintf(value,sizeof(value),"%d.%d",ui->fps10/10,ui->fps10%10);text(p,112,94,value,ACCENT);
+        }
         footer(p,"菜单","相册","设置","拍照");
     } else if (ui->page==UI_MENU) {
         const char *names[]={"继续取景","浏览照片","拍摄设置","设备信息"};
@@ -87,7 +89,7 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
         }
         footer(p,"返回","上移","下移","确认");
     } else if (ui->page==UI_SETTINGS) {
-        const char *names[]={"照片尺寸","照片质量","构图网格","拍后回看","WiFi热点","LED1亮度","LED2亮度"};
+        const char *names[]={"照片尺寸","照片质量","构图网格","拍后回看","WiFi热点","LED1亮度","LED2亮度","取景信息"};
         int first=ui->selected<4?0:ui->selected-3;
         for (int i=0;i<4;++i) {
             int item=first+i,y=24+i*22;
@@ -101,6 +103,7 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
             if (item==3) { snprintf(value,sizeof(value),"%s",ui->review?"开启":"关闭"); }
             if (item==4) { snprintf(value,sizeof(value),"%s",ui->wifi_error?"失败":ui->wifi_active?"开启":"关闭"); }
             if (item==5 || item==6) { snprintf(value,sizeof(value),"%d%%",item==5?ui->led1_percent:ui->led2_percent); }
+            if (item==7) { snprintf(value,sizeof(value),"%s",ui->show_osd?"开启":"关闭"); }
             text(p,154-text_width(value),y+2,value,color);
         }
         footer(p,"返回","上移","下移","切换");

@@ -215,8 +215,9 @@ int main(void) {
     ui_render(&ui,&painter,0);assert(footer_keys==30); /* Four reversed labels, original key numbers. */
     uint8_t *snapshot=malloc(sizeof(panel_pixels));size_t bytes;int w,h;
     for(int frame=0;frame<4;++frame) {
-        if(frame==2)ui.grid=0;
-        if(frame==3){ui.page=UI_SETTINGS;ui.selected=6;}
+        if(frame==1)ui.show_osd=0;
+        if(frame==2){ui.grid=0;ui.show_osd=1;}
+        if(frame==3){ui.page=UI_SETTINGS;ui.selected=7;}
         unsigned color=frame?0x4567:0x1234;unsigned before=calls;
         assert(display_frame_begin_preview()==ESP_OK);video(color);
         assert(ui_display_draw(&ui,0)==ESP_OK);
@@ -229,6 +230,7 @@ int main(void) {
             for(int i=0;i<320*4;++i) {
                 unsigned value=(unsigned)panel_pixels[(y*320+i)*2]<<8|panel_pixels[(y*320+i)*2+1];
                 assert(value==(mask[i]?pixels[i]:color));
+                if(frame==1 && y>=196 && y<212)assert(value==color); /* No cached OSD ghost. */
             }
         }
         assert(display_snapshot_copy(snapshot,sizeof(panel_pixels),&bytes,&w,&h)==ESP_OK);
