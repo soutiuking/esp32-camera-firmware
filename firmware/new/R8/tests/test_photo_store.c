@@ -170,5 +170,26 @@ int main(int argc, char **argv)
     char long_root[140]; memset(long_root, 'a', sizeof(long_root)); long_root[139] = 0;
     assert(photo_store_init(&store, long_root) == ENAMETOOLONG);
     puts("PASS: session counter boundary, file as root, invalid parameters");
+    reset_store(&store,"orientation");
+    assert(photo_store_save_oriented(&store,s_jpeg,sizeof(s_jpeg),4,&saved)==EINVAL);
+    assert(!exists(store.root));
+    static const unsigned exif[]={1,6,3,8};
+    for(unsigned turn=0;turn<4;++turn) {
+        s_short_writes=1;s_interrupt_once=1;
+        assert(photo_store_save_oriented(&store,s_jpeg,sizeof(s_jpeg),turn,&saved)==0);
+        s_short_writes=0;
+        FILE *file=fopen(saved.path,"rb");assert(file);
+        uint8_t prefix[38];assert(fread(prefix,1,38,file)==38);
+        assert(prefix[0]==255 && prefix[1]==216 && prefix[2]==255 && prefix[3]==225);
+        assert(prefix[30]==0 && prefix[31]==exif[turn]);
+        for(size_t i=2;i<sizeof(s_jpeg);++i)assert(fgetc(file)==s_jpeg[i]);
+        assert(fgetc(file)==EOF);rewind(file);assert(photo_orientation_read(file)==turn);
+        assert(ftell(file)==0);fclose(file);
+    }
+    s_write_failure=1;
+    assert(photo_store_save_oriented(&store,s_jpeg,sizeof(s_jpeg),3,&saved)==ENOSPC);
+    s_write_failure=0;
+    assert(store.next_photo==5);
+    puts("PASS: EXIF capture angles, unchanged JPEG scan bytes, short writes/EINTR and failure rollback");
     return 0;
 }

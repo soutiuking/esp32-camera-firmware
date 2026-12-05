@@ -4,6 +4,7 @@
 #include "esp_heap_caps.h"
 #include "sdkconfig.h"
 #include "esp_check.h"
+#include <string.h>
 
 #if CONFIG_CAMERA_LCD_ST7735
 #define UI_WIDTH 160
@@ -19,11 +20,20 @@
 
 static uint16_t *s_pixels;
 static uint8_t *s_mask;
+#if !CONFIG_CAMERA_LCD_ST7735
+static uint8_t *s_cached_pixels,*s_cached_mask;
+static ui_model_t s_cached_ui;
+static bool s_cache_valid;
+#endif
 
 esp_err_t ui_display_init(void)
 {
     s_pixels = heap_caps_malloc(UI_WIDTH * 4 * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     s_mask = heap_caps_malloc(UI_WIDTH * 4, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#if !CONFIG_CAMERA_LCD_ST7735
+    s_cached_pixels=heap_caps_malloc(UI_WIDTH*UI_HEIGHT*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    s_cached_mask=heap_caps_malloc(UI_WIDTH*UI_HEIGHT,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+#endif
     return s_pixels && s_mask ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
@@ -41,6 +51,25 @@ esp_err_t ui_display_startup(const char *stage)
 
 esp_err_t ui_display_draw(const ui_model_t *ui, uint32_t now)
 {
+#if !CONFIG_CAMERA_LCD_ST7735
+    if(s_cached_pixels && s_cached_mask) {
+        // The current renderers depend only on the model (now is unused).
+        // Reuse glyphs and mask until settings/status/notice fields change.
+        if(!s_cache_valid || memcmp(ui,&s_cached_ui,sizeof(*ui))) {
+            for(int y=0;y<UI_HEIGHT;y+=4) {
+                UI_RENDER(ui,now,y,4,s_pixels,s_mask);
+                for(int i=0;i<UI_WIDTH*4;++i) {
+                    size_t pos=(size_t)y*UI_WIDTH+i;
+                    s_cached_mask[pos]=s_mask[i];
+                    if(s_mask[i]){s_cached_pixels[pos*2]=s_pixels[i]>>8;s_cached_pixels[pos*2+1]=s_pixels[i];}
+                }
+            }
+            s_cached_ui=*ui;s_cache_valid=true;
+        }
+        size_t capacity;
+        if(display_frame_buffer(&capacity))return display_frame_overlay(s_cached_pixels,s_cached_mask);
+    }
+#endif
     for (int y = 0; y < UI_HEIGHT; y += 4) {
         UI_RENDER(ui, now, y, 4, s_pixels, s_mask);
         int count = 0;

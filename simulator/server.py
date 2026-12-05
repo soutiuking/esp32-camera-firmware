@@ -17,7 +17,7 @@ from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import Request, urlopen
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from build_native import build, FIRMWARE
 
 ROOT = Path(__file__).resolve().parent
@@ -66,6 +66,16 @@ def remote_call(base,path,method="GET",body=None,timeout=4):
         return error.code,error.headers,error.read(4096)
     except (URLError,TimeoutError,OSError) as error:
         return 502,None,str(error).encode("utf-8","replace")
+
+def rotate_preview(image,degrees,fixed=False):
+    if degrees not in (90,180,270):return image
+    from PIL import ImageOps
+    rotated=image.rotate(-degrees,expand=True)
+    return ImageOps.fit(rotated,image.size,method=Image.Resampling.BILINEAR)
+
+def orient_photo(image,fallback_degrees=0):
+    if image.getexif().get(274) is not None:return ImageOps.exif_transpose(image).convert("RGB")
+    return image.convert("RGB").rotate(-fallback_degrees,expand=True)
 
 def fit_photo(image):
     # Match the ROM decoder's 1, 1/2, 1/4, 1/8 scaling and centered letterbox.
@@ -116,6 +126,7 @@ class Lab:
         self.lib.lab_saved_path.restype = C.c_char_p
         self.lib.lab_photo_path.restype = C.c_char_p
         self.lib.lab_scan.argtypes = [C.c_char_p]
+        self.lib.lab_delete_selected.argtypes=[C.c_char_p,C.c_uint]
         self.lib.lab_store_init.argtypes = [C.c_char_p]
         self.lib.lab_store_save.argtypes = [C.c_void_p, C.c_size_t]
         self.lib.lab_render.argtypes = [C.c_uint, C.POINTER(C.c_uint16), C.POINTER(C.c_uint8)]
@@ -209,7 +220,7 @@ class Lab:
                 else:
                     path = Path(self.lib.lab_saved_path().decode())
                     session=self.lib.lab_saved_session();number=self.lib.lab_saved_number()
-                    with Image.open(path) as encoded:self.last_image=fit_photo(encoded.convert('RGB'))
+                    with Image.open(path) as encoded:self.last_image=ImageOps.fit(orient_photo(encoded),(320,240))
                     if pending["review"]: self.review_until=now+1300
                     self.log("照片已保存",path=str(path.relative_to(self.card_root)),bytes=len(data),width=w,height=h)
             if error: self.log("拍照失败",error=error)
@@ -232,7 +243,7 @@ class Lab:
         try:
             with Image.open(path) as image:
                 w,h=image.size
-                self.gallery_image=fit_photo(image.convert("RGB"))
+                self.gallery_image=ImageOps.fit(orient_photo(image,int(self.native_state().get("rotation",0))),(320,240))
             self.lib.lab_gallery(len(self.gallery),index,int(match[1]),int(match[2]),w,h)
         except (OSError,TypeError):
             self.lib.lab_gallery(len(self.gallery),index,0,0,0,0)
@@ -249,6 +260,15 @@ class Lab:
             self.lib.lab_wifi_active(self.native_state()['wifi'])
             self.settings_pending=self.now()
             self.log("设置已更新")
+        elif action==5:
+            selected=self.native_state()
+            error=self.lib.lab_delete_selected(str(self.card_root).encode(),self.now())
+            if not error:
+                self.lib.lab_scan(str(self.card_root).encode())
+                self.gallery=[Path(self.lib.lab_photo_path(i).decode()) for i in range(self.lib.lab_photo_count())]
+            self.load_gallery(selected['photoIndex'])
+            if error:self.lib.lab_error(6)
+            self.log("照片删除失败" if error else "照片已删除",error=error)
 
     def commit_settings(self):
         if self.settings_pending is None:return
@@ -326,6 +346,7 @@ class Lab:
         if small:self.lib.lab_render_small(self.now(),0,h,pixels.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
         else:self.lib.lab_render(self.now(),pixels.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
         rgb=np.stack((((pixels>>11)&31)*255//31,((pixels>>5)&63)*255//63,(pixels&31)*255//31),axis=-1).astype(np.uint8).reshape(h,w,3)
+        if s["page"]==0:base=rotate_preview(base,int(s.get("rotation",0)),bool(s.get("rotationFixed")))
         backdrop=np.array(base)
         # The actual panel receives RGB565, including the decoded photo pixels.
         backdrop[:,:,0]=((backdrop[:,:,0].astype(np.uint16)>>3)*255//31).astype(np.uint8)
@@ -353,9 +374,10 @@ class Lab:
         model.wifi=int(state.get("wifi",1));model.wifi_active=int(state.get("wifiActive",0));model.wifi_error=int(state.get("wifiError",0))
         model.led1_percent=int(state.get("led1Percent",20));model.led2_percent=int(state.get("led2Percent",20))
         model.settings_error=int(state.get("settingsError",0));model.session=int(state.get("session",0));model.number=int(state.get("number",0))
-        model.notice_until=0;model.photo.session=int(state.get("session",0));model.photo.number=int(state.get("number",0))
+        model.notice_until=0;model.photo.session=int(state.get("photoSession",0));model.photo.number=int(state.get("photoNumber",0))
         with Image.open(BytesIO(jpeg)) as encoded:
-            camera=encoded.convert("RGB").resize((160,120),Image.Resampling.NEAREST)
+            camera=(ImageOps.fit(orient_photo(encoded,int(state.get("rotation",0))),(160,120),method=Image.Resampling.NEAREST) if state.get("page")==2 else encoded.convert("RGB").resize((160,120),Image.Resampling.NEAREST))
+            if state.get("page",0)==0:camera=rotate_preview(camera,int(state.get("rotation",0)),bool(state.get("rotationFixed")))
         backdrop=np.zeros((128,160,3),dtype=np.uint8);backdrop[4:124]=np.asarray(camera)
         now=self.now();pixels=np.zeros(160*128,dtype=np.uint16);mask=np.zeros(160*128,dtype=np.uint8)
         self.lib.lab_remote_render_small(C.byref(model),now,pixels.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
@@ -459,10 +481,19 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,TypeError):return self.send(502,b"Invalid camera state","text/plain")
             if not device_state.get("camera"):
                 return self.send(503,b"Camera is not detected; check camera power, flex orientation, SCCB and boot log","text/plain")
-            status,headers,jpeg=self.remote_response("/api/preview.jpg",timeout=5)
-            if status==200:self.server.remote_last_jpeg=jpeg
-            else:jpeg=getattr(self.server,"remote_last_jpeg",b"")
-            if not jpeg:return self.send(status,jpeg or b"Waiting for the first camera JPEG frame","text/plain")
+            if device_state.get("page")==2 and device_state.get("photoCount",0):
+                session=int(device_state.get("photoSession",0));number=int(device_state.get("photoNumber",0))
+                if not session or not number:return self.send(503,b"Update firmware for selected-photo support","text/plain")
+                photo_id=f"SESSION_{session:06d}/IMG_{session:06d}_{number:06d}.JPG"
+                status,headers,jpeg=self.remote_response("/api/photo?"+urlencode({"id":photo_id},safe="/"),timeout=10)
+            elif device_state.get("page")==0:
+                status,headers,jpeg=self.remote_response("/api/preview.jpg",timeout=5)
+                if status==200:self.server.remote_last_jpeg=jpeg
+            else:
+                status=200;jpeg=getattr(self.server,"remote_last_jpeg",b"")
+                if not jpeg:
+                    blank=BytesIO();Image.new("RGB",(160,120)).save(blank,"JPEG");jpeg=blank.getvalue()
+            if status!=200:return self.send(status,jpeg,"text/plain")
             try:return self.send(200,self.server.lab.composite_remote_camera(jpeg,device_state),"image/png")
             except (OSError,ValueError,TypeError) as error:return self.send(502,str(error).encode(),"text/plain")
         with self.server.lab.lock:
@@ -530,6 +561,13 @@ class Handler(BaseHTTPRequestHandler):
                 status,headers,content=self.remote_response("/api/key","POST",json.dumps({"key":key}).encode())
                 kind=headers.get("Content-Type","application/json") if headers else "text/plain"
                 return self.send(status,content,kind)
+            if parsed.path=="/api/key":
+                key=data.get("key")
+                if type(key) is not int or key not in (1,2,3,4):raise ValueError("key must be 1..4")
+                with self.server.lab.lock:
+                    if not self.server.lab.native_state()['wifiActive']:return self.send(503,b"Wi-Fi disabled","text/plain")
+                    self.server.lab.command({"command":"key","key":key,"mode":"tap"})
+                return self.send(202,b'{"queued":true}',"application/json")
             if parsed.path!="/api/command":return self.send(404,b"Not found","text/plain")
             with self.server.lab.lock:result=self.server.lab.command(data)
             return self.send(200,json.dumps(result,ensure_ascii=False).encode(),"application/json; charset=utf-8")

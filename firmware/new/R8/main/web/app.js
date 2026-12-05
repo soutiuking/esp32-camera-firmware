@@ -1,12 +1,12 @@
 const $=s=>document.querySelector(s);
 let status=null, photos=[], selected=new Map(), cursor='', more=false, listing=false, previousShot='', lastLive=0, streamActive=false, streamReady=false, streamTimeout=0, streamFallback=false;
 const pages=['实时取景','功能菜单','照片回看','设备设置','设备信息'];
-const errors=['','未检测到存储卡','存储卡已满','摄像头未连接','照片保存失败','照片读取失败'];
+const errors=['','未检测到存储卡','存储卡已满','摄像头未连接','照片保存失败','照片读取失败','照片删除失败','预览失败，正在重试'];
 const fileUrl=(id,download=false)=>`/api/photo?id=${encodeURI(id)}${download?'&download=1':''}`;
 function toast(value){$('#toast').textContent=value;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3000);}
 function stopStream(){clearTimeout(streamTimeout);$('#live').removeAttribute('src');streamActive=false;streamReady=false;}
 function fallbackStream(reason){
- if(!streamActive||streamReady)return;
+ if(!streamActive)return;
  stopStream();streamFallback=true;lastLive=0;
  $('#view-caption').textContent='视频流'+reason+'，已切换为快照预览';
 }
@@ -82,4 +82,11 @@ $('#download-selected').addEventListener('click',async()=>{
  const list=[...selected.values()];$('#download-selected').disabled=true;
  try{for(let i=0;i<list.length;i++){toast(`正在下载 ${i+1} / ${list.length}`);const p=list[i];const r=await fetch(fileUrl(p.id,true));if(!r.ok)throw Error('照片下载失败');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=p.id.replace('/','_');a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);await new Promise(resolve=>setTimeout(resolve,400));}toast('下载请求已完成；若浏览器询问，请允许多文件下载。');}catch(error){toast(error.message);}finally{selectCount();}
 });
+document.querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',async()=>{
+ button.disabled=true;
+ try {
+  const response=await fetch('/api/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:Number(button.dataset.key)})});
+  if(!response.ok)throw Error(await response.text());
+ } catch(error){toast('按键发送失败：'+error.message);} finally{button.disabled=false;}
+}));
 tick();

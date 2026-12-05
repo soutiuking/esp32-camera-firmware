@@ -95,6 +95,7 @@ int esp_vfs_fat_unregister_path(const char *);
 FRESULT f_mount(FATFS *,const char *,int);
 int photo_store_init(photo_store_t *,const char *);
 int photo_store_save(photo_store_t *,const unsigned char *,size_t,photo_saved_t *);
+int photo_store_save_oriented(photo_store_t *,const unsigned char *,size_t,unsigned,photo_saved_t *);
 #endif
 '''
     headers = ['dirent.h','sd_card.h','board.h','sdkconfig.h','driver/gpio.h','driver/sdmmc_host.h',
@@ -184,6 +185,7 @@ struct dirent *readdir(DIR *root) {
 }
 int photo_store_init(photo_store_t *store,const char *root) { assert(fat);return 0; }
 int photo_store_save(photo_store_t *s,const unsigned char *p,size_t n,photo_saved_t *out) { ++save_calls;return 0; }
+int photo_store_save_oriented(photo_store_t *s,const unsigned char *p,size_t n,unsigned turns,photo_saved_t *out) { return photo_store_save(s,p,n,out); }
 static void reset(int mode) {
     s_mounted=false;s_probing=false;
     elapsed=host_calls=card_calls=deinit_calls=vfs=disk=fat=save_calls=0;

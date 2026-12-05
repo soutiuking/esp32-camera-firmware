@@ -128,12 +128,27 @@ static int path_exists(const char *path, bool *exists)
     return io_error();
 }
 
-int photo_store_save(photo_store_t *store, const uint8_t *jpeg, size_t size,
-                     photo_saved_t *saved)
+#include "photo_orientation.h"
+
+static int write_all(int fd,const uint8_t *bytes,size_t size)
+{
+    size_t offset=0;
+    while(offset<size) {
+        size_t chunk=size-offset;if(chunk>16384)chunk=16384;
+        ssize_t wrote=write(fd,bytes+offset,chunk);
+        if(wrote<0 && errno==EINTR)continue;
+        if(wrote<=0)return wrote<0?io_error():EIO;
+        offset+=(size_t)wrote;
+    }
+    return 0;
+}
+
+static int save_impl(photo_store_t *store,const uint8_t *jpeg,size_t size,
+                     bool oriented,unsigned turns,photo_saved_t *saved)
 {
     if (!store || !store->root[0] || !jpeg || !saved || size < 4 ||
         jpeg[0] != 0xff || jpeg[1] != 0xd8 ||
-        jpeg[size - 2] != 0xff || jpeg[size - 1] != 0xd9) {
+        jpeg[size - 2] != 0xff || jpeg[size - 1] != 0xd9 || turns>3) {
         return EINVAL;
     }
     memset(saved, 0, sizeof(*saved));
@@ -157,7 +172,7 @@ int photo_store_save(photo_store_t *store, const uint8_t *jpeg, size_t size,
         }
         memcpy(temp_path, final_path, (size_t)n + 1);
         memcpy(temp_path + n - 3, "TMP", 3);
-        bool exists;
+        bool exists=false;
         err = path_exists(final_path, &exists);
         if (err) {
             goto fail;
@@ -180,22 +195,14 @@ int photo_store_save(photo_store_t *store, const uint8_t *jpeg, size_t size,
         goto fail;
     }
 
-    size_t offset = 0;
-    while (offset < size) {
-        size_t chunk = size - offset;
-        if (chunk > 16384) {
-            chunk = 16384;
-        }
-        ssize_t wrote = write(fd, jpeg + offset, chunk);
-        if (wrote < 0 && errno == EINTR) {
-            continue;
-        }
-        if (wrote <= 0) {
-            err = wrote < 0 ? io_error() : EIO;
-            goto fail;
-        }
-        offset += (size_t)wrote;
+    if(oriented) {
+        uint8_t prefix[PHOTO_ORIENTATION_PREFIX_BYTES];
+        photo_orientation_prefix(prefix,turns);
+        err=write_all(fd,prefix,sizeof(prefix));
+        if(err)goto fail;
     }
+    err=write_all(fd,jpeg+(oriented?2:0),size-(oriented?2:0));
+    if(err)goto fail;
     if (fsync(fd) != 0) {
         err = io_error();
         goto fail;
@@ -209,7 +216,7 @@ int photo_store_save(photo_store_t *store, const uint8_t *jpeg, size_t size,
 
     // The application is the sole filesystem writer. Check again to avoid
     // replacing a file that appeared while the temporary file was written.
-    bool exists;
+    bool exists=false;
     err = path_exists(final_path, &exists);
     if (err || exists) {
         if (!err) {
@@ -237,3 +244,10 @@ fail:
     rollback_empty_session(store, created);
     return err ? err : EIO;
 }
+
+int photo_store_save(photo_store_t *store,const uint8_t *jpeg,size_t size,photo_saved_t *saved)
+{ return save_impl(store,jpeg,size,false,0,saved); }
+
+int photo_store_save_oriented(photo_store_t *store,const uint8_t *jpeg,size_t size,
+                              unsigned turns,photo_saved_t *saved)
+{ return save_impl(store,jpeg,size,true,turns,saved); }

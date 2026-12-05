@@ -1,4 +1,5 @@
 #include "photo_gallery.h"
+#include "photo_access.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -64,3 +65,22 @@ int photo_gallery_scan(const char *root)
 int photo_gallery_count(void) { return s_count; }
 const gallery_item_t *photo_gallery_item(int index)
 { return index >= 0 && index < s_count ? &s_items[index] : NULL; }
+
+int photo_gallery_delete(const char *root,int index,uint32_t session,uint32_t number)
+{
+    const gallery_item_t *item=photo_gallery_item(index);
+    if(!item || item->info.session!=session || item->info.number!=number)return EINVAL;
+    char id[64],path[PHOTO_PATH_MAX];
+    snprintf(id,sizeof(id),"SESSION_%06lu/IMG_%06lu_%06lu.JPG",
+             (unsigned long)session,(unsigned long)session,(unsigned long)number);
+    int error=photo_id_path(root,id,path,sizeof(path));
+    if(error)return error;
+    if(strcmp(path,item->path))return EINVAL;
+    struct stat st;
+    if(stat(path,&st))return errno?errno:EIO;
+    if(!S_ISREG(st.st_mode))return EINVAL;
+    if(remove(path))return errno?errno:EIO;
+    memmove(s_items+index,s_items+index+1,(s_count-index-1)*sizeof(s_items[0]));
+    --s_count;
+    return 0;
+}

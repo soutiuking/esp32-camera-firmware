@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from PIL import Image
-from server import Lab, Handler
+from server import Lab, Handler, rotate_preview
 import threading
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
@@ -38,26 +38,26 @@ class LabTests(unittest.TestCase):
         s=self.lab.state();self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,20,1,30,30))
         self.lab.reset();s=self.lab.state()
         self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,20,1,30,30))
-        self.assertEqual((s['previewWidth'],s['previewHeight'],s['previewQuality']),(320,240,15))
+        self.assertEqual((s['previewWidth'],s['previewHeight'],s['previewQuality']),(320,240,9 if s.get('rotationFixed') else 15))
         self.setting(4);self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
         self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
-        # Previous-version Q15 photo default migrates to the new Q10 default.
+        # Preserve the saved quality across settings versions.
         previous=bytearray((self.lab.data/'settings.bin').read_bytes())
         previous[2]=2;previous[4]=1
         checksum=2166136261
         for value in previous[:16]:checksum=((checksum^value)*16777619)&0xffffffff
         previous[16:20]=checksum.to_bytes(4,'little')
         (self.lab.data/'settings.bin').write_bytes(previous)
-        self.lab.reset();self.assertEqual(self.lab.state()['quality'],10)
-        # A valid previous-version NVS record with wifi=0 migrates to enabled.
+        self.lab.reset();self.assertEqual(self.lab.state()['quality'],15)
+        # Preserve an explicit Wi-Fi-off preference from the known-good firmware.
         legacy=bytearray((self.lab.data/'settings.bin').read_bytes())
         legacy[2]=1;legacy[7]=0
         checksum=2166136261
         for value in legacy[:16]:checksum=((checksum^value)*16777619)&0xffffffff
         legacy[16:20]=checksum.to_bytes(4,'little')
         (self.lab.data/'settings.bin').write_bytes(legacy)
-        self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(1,1))
-        self.setting(4);self.lab.reset()
+        self.lab.reset();self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
+        self.lab.reset()
         self.assertEqual((self.lab.state()['wifi'],self.lab.state()['wifiActive']),(0,0))
         self.key(4);self.finish()
         file=next(self.lab.card_root.glob('SESSION_*/*.JPG'))
@@ -67,6 +67,62 @@ class LabTests(unittest.TestCase):
         (self.lab.data/'settings.bin').write_bytes(bytes_)
         self.lab.reset();s=self.lab.state()
         self.assertEqual((s['width'],s['quality'],s['led1Percent'],s['led2Percent'],s['wifi'],s['wifiActive']),(320,10,20,20,1,1))
+
+    def test_fixed_preview_direction_and_settings(self):
+        if not self.lab.native_state().get('rotationFixed'):self.skipTest('Selected firmware has no fixed orientation')
+        self.assertEqual(self.lab.state()['rotation'],270)
+        self.key(3)
+        for _ in range(7):self.key(3)
+        self.assertEqual(self.lab.state()['selected'],0)
+        self.key(1);self.lab.reset()
+        self.assertEqual(self.lab.state()['rotation'],270)
+        image=Image.new('RGB',(320,240))
+        for color,box in [('red',(0,0,160,120)),('green',(160,0,320,120)),
+                          ('blue',(0,120,160,240)),('white',(160,120,320,240))]:image.paste(color,box)
+        rotated=rotate_preview(image,270,True)
+        self.assertEqual(rotated.size,(320,240))
+        self.assertEqual(rotated.getpixel((1,1)),(0,128,0))
+
+    def test_gallery_confirm_cancel_and_delete(self):
+        if not self.lab.lib.lab_has_gallery_delete():self.skipTest('Selected firmware has no gallery delete')
+        self.key(4);self.finish()
+        self.key(4);self.finish()
+        files={p.name:p.read_bytes() for p in self.lab.card_root.glob('SESSION_*/*.JPG')}
+        self.key(2)
+        self.assertEqual(self.lab.state()['photoCount'],2)
+        self.key(4)
+        self.assertEqual((self.lab.state()['page'],self.lab.state()['selected']),(2,1))
+        self.assertEqual(len(list(self.lab.card_root.glob('SESSION_*/*.JPG'))),2)
+        self.key(1)
+        self.assertEqual((self.lab.state()['page'],self.lab.state()['selected']),(2,0))
+        for p in self.lab.card_root.glob('SESSION_*/*.JPG'):self.assertEqual(p.read_bytes(),files[p.name])
+        self.key(4);self.key(4)
+        self.assertEqual((self.lab.state()['photoCount'],self.lab.state()['photoIndex']),(1,0))
+        self.assertEqual(self.lab.state()['notice'],3)
+        remaining=next(self.lab.card_root.glob('SESSION_*/*.JPG'))
+        self.assertEqual(remaining.read_bytes(),files[remaining.name])
+        self.key(4);self.key(4)
+        self.assertEqual((self.lab.state()['photoCount'],self.lab.state()['busy']),(0,0))
+        self.assertFalse(list(self.lab.card_root.glob('SESSION_*/*.JPG')))
+        self.key(1);self.key(4);self.finish()
+        self.assertEqual(len(list(self.lab.card_root.glob('SESSION_*/*.JPG'))),1)
+
+    def test_saved_photo_keeps_capture_angle(self):
+        if not self.lab.native_state().get('rotationFixed'):self.skipTest('Selected firmware has no fixed capture rotation')
+        self.key(4);self.finish()
+        file=next(self.lab.card_root.glob('SESSION_*/*.JPG'))
+        original=file.read_bytes()
+        with Image.open(file) as encoded:
+            self.assertEqual(encoded.getexif().get(274),8)
+            from PIL import ImageOps
+            expected=ImageOps.fit(ImageOps.exif_transpose(encoded).convert('RGB'),(320,240))
+        self.setting(1) # Changing photo quality cannot change the stored direction.
+        self.key(2)
+        self.assertEqual(self.lab.state()['rotation'],270)
+        np.testing.assert_array_equal(np.asarray(self.lab.gallery_image),np.asarray(expected))
+        self.assertEqual(file.read_bytes(),original)
+        self.lab.reset();self.key(2)
+        np.testing.assert_array_equal(np.asarray(self.lab.gallery_image),np.asarray(expected))
 
     def test_pixel_parity_full_frame_and_firmware_strips(self):
         for target in ['live','settings','wifi','menu']:
@@ -159,13 +215,17 @@ class LabTests(unittest.TestCase):
         for bad in ['../settings.bin','SESSION_000001/../settings.bin','SESSION_000001/IMG_000002_000001.JPG','SESSION_000000/IMG_000000_000001.JPG','SESSION_000001/IMG_000001_000001.TMP','SESSION_000001\\IMG_000001_000001.JPG']:
             self.assertFalse(self.lab.lib.lab_photo_valid(bad.encode()))
 
-    def test_http_download_original_and_readonly_companion(self):
+    def test_http_download_original_and_companion_controls(self):
         service=ThreadingHTTPServer(('127.0.0.1',0),Handler);service.lab=self.lab
         thread=threading.Thread(target=service.serve_forever,daemon=True);thread.start()
         base=f'http://127.0.0.1:{service.server_port}'
         try:
             with urlopen(base+'/',timeout=2) as response:
-                html=response.read().decode();self.assertNotIn('data-key=',html);self.assertIn('照片相册',html)
+                html=response.read().decode();self.assertIn('data-key=',html);self.assertIn('照片相册',html)
+            for key,expected_page in [(1,1),(1,0),(3,3),(1,0)]:
+                request=Request(base+'/api/key',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
+                with urlopen(request,timeout=2) as response:self.assertEqual(response.status,202)
+                self.assertEqual(self.lab.native_state()['page'],expected_page)
             with urlopen(base+'/api/photos',timeout=2) as response:
                 self.assertEqual(json.load(response)['photos'],[])
             self.key(4);self.finish()
@@ -211,7 +271,7 @@ class LabTests(unittest.TestCase):
         self.assertIsNotNone(self.lab.gallery_image)
         self.assertEqual(self.key(2)["photoIndex"],1)
         self.assertEqual(self.key(3)["photoIndex"],2)
-        self.key(4);self.assertEqual(self.lab.state()["page"],0)
+        self.key(1);self.assertEqual(self.lab.state()["page"],0)
 
     def test_software_debounce_and_long_hold(self):
         self.key(4,"bounce");s=self.finish()
@@ -286,6 +346,7 @@ class LabTests(unittest.TestCase):
 
     def test_wifi_host_connect_screen_photos_and_remote_keys(self):
         pressed=[]
+        device_page=[0];device_photo=[1];requested_photos=[]
         photo_id='SESSION_000001/IMG_000001_000001.JPG'
         preview_output=BytesIO();Image.new('RGB',(320,240),(24,96,180)).save(preview_output,'JPEG',quality=85);preview_jpeg=preview_output.getvalue()
         from http.server import BaseHTTPRequestHandler
@@ -293,7 +354,7 @@ class LabTests(unittest.TestCase):
             def log_message(self,*args):pass
             def do_GET(self):
                 if self.path=='/api/state':
-                    content=json.dumps({"page":0,"sensor":3660,"card":1,"camera":1,"busy":0,"error":0,
+                    content=json.dumps({"page":device_page[0],"photoCount":2,"photoSession":1,"photoNumber":device_photo[0],"sensor":3660,"card":1,"camera":1,"busy":0,"error":0,
                         "width":1920,"height":1080,"quality":10,"session":1,"number":7,"led1":1,"led2":0,
                         "fps":12.5,"wifiActive":1}).encode()
                     self.send_response(200);self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
@@ -308,7 +369,9 @@ class LabTests(unittest.TestCase):
                     content=json.dumps({"photos":[{"id":photo_id,"session":1,"number":1,"bytes":1234}],"more":False,"next":""}).encode()
                     self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
                 elif self.path.startswith('/api/photo?'):
-                    content=b"fake-jpeg";self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
+                    requested_photos.append(self.path)
+                    if device_page[0]==2 and "%2F" in self.path.upper():return self.send_error(400,"Invalid photo ID")
+                    content=preview_jpeg if device_page[0]==2 else b"fake-jpeg";self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
                 else:self.send_error(404)
             def do_POST(self):
                 if self.path!='/api/key':return self.send_error(404)
@@ -337,6 +400,14 @@ class LabTests(unittest.TestCase):
                     with Image.open(BytesIO(response.read())) as image:
                         self.assertEqual(image.size,(160,128))
                         self.assertNotEqual(image.getpixel((80,60)),(0,0,0))
+            if self.lab.supports_small:
+                device_page[0]=2
+                for number in (1,2):
+                    device_photo[0]=number
+                    with urlopen(base+'/api/remote/composite.png',timeout=3) as response:
+                        with Image.open(BytesIO(response.read())) as image:self.assertEqual(image.size,(160,128))
+                    self.assertEqual(requested_photos[-1],f'/api/photo?id=SESSION_000001/IMG_000001_{number:06d}.JPG')
+                device_page[0]=0
             with urlopen(base+'/api/remote/photos',timeout=3) as response:self.assertEqual(json.load(response)["photos"][0]["id"],photo_id)
             photo_url=base+'/api/remote/photo?id='+quote(photo_id,safe='')
             with urlopen(photo_url,timeout=3) as response:self.assertEqual(response.read(),b"fake-jpeg")

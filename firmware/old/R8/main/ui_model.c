@@ -116,11 +116,10 @@ bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
     for (int i = 0; i < 4; ++i) { stored |= (uint32_t)data[16 + i] << (i * 8); }
     if (stored != checksum) { return false; }
     ui->resolution = data[3] > ui->max_resolution ? 0 : data[3];
-    ui->quality = data[2] < 3 && data[4] == 1 ? 2 : data[4];
+    ui->quality = data[4];
     ui->grid = data[5]; ui->review = data[6];
-    // Version 1 predates the new default-on policy. Migrate old records so
-    // firmware upgrades do not silently keep Wi-Fi disabled from stale NVS.
-    ui->wifi = data[2] == 1 ? 1 : data[7];
+    // Defaults apply only when no valid settings record exists.
+    ui->wifi = data[7];
     ui->led1_percent = data[8]; ui->led2_percent = data[9];
     return true;
 }
@@ -133,12 +132,13 @@ int ui_status_json(const ui_model_t *ui, uint32_t now, char *output, unsigned ca
         "{\"page\":%d,\"selected\":%d,\"profile\":%d,\"sensor\":%d,"
         "\"card\":%d,\"camera\":%d,\"busy\":%d,\"error\":%d,\"notice\":%d,"
         "\"width\":%d,\"height\":%d,\"quality\":%d,\"grid\":%d,\"review\":%d,"
-        "\"photoIndex\":%d,\"photoCount\":%d,\"session\":%lu,\"number\":%lu,"
+        "\"photoIndex\":%d,\"photoCount\":%d,\"photoSession\":%lu,\"photoNumber\":%lu,\"session\":%lu,\"number\":%lu,"
         "\"led1\":%d,\"led2\":%d,\"led1Percent\":%d,\"led2Percent\":%d,"
         "\"wifi\":%d,\"wifiActive\":%d,\"wifiError\":%d,\"settingsError\":%d,"
         "\"fps\":%d.%d,\"previewWidth\":%d,\"previewHeight\":%d,\"previewQuality\":15}",
         ui->page,ui->selected,ui->profile,ui->sensor,ui->card,ui->camera,ui->busy,ui->error,ui->notice,
         width,height,ui_jpeg_quality(ui),ui->grid,ui->review,ui->photo_index,ui->photo_count,
+        (unsigned long)ui->photo.session,(unsigned long)ui->photo.number,
         (unsigned long)ui->session,(unsigned long)ui->number,led1,led2,ui->led1_percent,ui->led2_percent,
         ui->wifi,ui->wifi_active,ui->wifi_error,ui->settings_error,ui->fps10 / 10,ui->fps10 % 10,
         ui->preview_width,ui->preview_height);

@@ -5,6 +5,14 @@
 #include "jpeg_preview.c"
 
 static unsigned test_width, test_height, calls, fail_at;
+static unsigned expected_turn=3,transforms;
+uint8_t *display_frame_buffer(size_t *capacity) { *capacity=0;return NULL; }
+esp_err_t display_frame_begin(void) { return ESP_OK; }
+esp_err_t display_frame_end(bool present) { (void)present;return ESP_OK; }
+esp_err_t display_frame_transform_image(unsigned turns,int x,int y,int w,int h) {
+    assert(turns==expected_turn && x>=0 && y>=0 && w>0 && h>0);
+    assert(x+w<=320 && y+h<=240);++transforms;return ESP_OK;
+}
 static unsigned char screen[320*240*2];
 static unsigned color_at(unsigned x,unsigned y)
 {
@@ -82,10 +90,18 @@ int main(int argc,char **argv)
     assert(argc==2);assert(jpeg_preview_init()==ESP_OK);
     const unsigned char jpeg[]={255,216,255,217};
     for (int fallback=0;fallback<2;++fallback) {
-        if (fallback) { free(s_band);s_band=NULL;free(s_native_band);s_native_band=NULL; }
+        if (fallback) {
+            free(s_band);s_band=NULL;
+#if CONFIG_CAMERA_LCD_ST7735
+            free(s_native_band);s_native_band=NULL;
+#endif
+        }
         test_width=320;test_height=240;calls=0;
         assert(jpeg_preview_draw(jpeg,sizeof(jpeg))==ESP_OK);
-        if(!fallback){check_native_qvga();assert(calls==15);}
+        if(!fallback){
+            if(CONFIG_CAMERA_LCD_ST7735){check_native_qvga();assert(calls==15);}
+            else {check(320,240,1,0,0);assert(calls==45);}
+        }
         else{check(320,240,1,0,0);assert(calls==300);}
         test_width=160;test_height=120;calls=0;
         assert(jpeg_preview_draw(jpeg,sizeof(jpeg))==ESP_OK);check(160,120,2,0,0);
@@ -93,7 +109,23 @@ int main(int argc,char **argv)
         FILE *file=fopen(argv[1],"wb");assert(file);fwrite(jpeg,1,4,file);fclose(file);
         unsigned w,h;
         assert(jpeg_preview_file(argv[1],&w,&h)==ESP_OK);
-        assert(w==635 && h==477);check(317,238,1,1,1);
+        assert(w==477 && h==635);check(317,238,1,1,1);
+#if !CONFIG_CAMERA_LCD_ST7735
+        for(unsigned turn=0;turn<4;++turn) {
+            uint8_t prefix[PHOTO_ORIENTATION_PREFIX_BYTES];photo_orientation_prefix(prefix,turn);
+            file=fopen(argv[1],"wb");assert(file);
+            fwrite(prefix,1,sizeof(prefix),file);fwrite(jpeg+2,1,2,file);fclose(file);
+            expected_turn=turn;unsigned before=transforms;
+            assert(jpeg_preview_file(argv[1],&w,&h)==ESP_OK);
+            assert(transforms==before+1);
+            assert(w==((turn&1)?test_height:test_width));
+            assert(h==((turn&1)?test_width:test_height));
+        }
+        file=fopen(argv[1],"wb");assert(file);fwrite(jpeg,1,4,file);fclose(file);
+        expected_turn=3;
+        assert(jpeg_preview_file(argv[1],&w,&h)==ESP_OK);
+        expected_turn=3;
+#endif
         test_width=320;test_height=240;calls=0;fail_at=1;
         assert(jpeg_preview_draw(jpeg,sizeof(jpeg))==ESP_FAIL);fail_at=0;
     }

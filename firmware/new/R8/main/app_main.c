@@ -5,6 +5,7 @@
 #include "camera_service.h"
 #include "display.h"
 #include "jpeg_preview.h"
+#include "fixed_preview.h"
 #include "photo_gallery.h"
 #include "sd_card.h"
 #include "ui_model.h"
@@ -80,7 +81,12 @@ static void draw_ui(void)
     ui_tick(&s_ui, now_ms()); snapshot = s_ui;
     xSemaphoreGive(s_ui_lock);
     xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
-    esp_err_t error = ui_display_draw(&snapshot, now_ms());
+    esp_err_t error = display_frame_begin();
+    if (error==ESP_OK) {
+        error=ui_display_draw(&snapshot,now_ms());
+        esp_err_t present_error=display_frame_end(error==ESP_OK);
+        if (error==ESP_OK) { error=present_error; }
+    }
     xSemaphoreGive(s_lcd_lock);
     if (error != ESP_OK) { ESP_LOGW(TAG, "UI: %s", esp_err_to_name(error)); }
 #endif
@@ -96,7 +102,7 @@ static void load_photo(void)
 #else
     xSemaphoreTake(s_storage,portMAX_DELAY);
     xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
-    esp_err_t error = jpeg_preview_file(item->path, &width, &height);
+    esp_err_t error = jpeg_preview_file(item->path,&width,&height);
     xSemaphoreGive(s_lcd_lock);
     xSemaphoreGive(s_storage);
 #endif
@@ -122,6 +128,36 @@ static void gallery(void)
     if (!error && s_ui.photo_count) { load_photo(); }
 }
 
+static void delete_photo(void)
+{
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t selected=s_ui;xSemaphoreGive(s_ui_lock);
+    draw_ui();web_service_publish(&selected);
+    xSemaphoreTake(s_storage,portMAX_DELAY);
+    int error=photo_gallery_delete("/sdcard/DCIM",selected.photo_index,selected.photo.session,selected.photo.number);
+    int scan_error=error?0:photo_gallery_scan("/sdcard/DCIM");
+    int count=photo_gallery_count();
+    xSemaphoreGive(s_storage);
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+    s_ui.busy=0;s_ui.selected=0;
+    s_ui.error=UI_ERR_NONE;
+    s_ui.photo_count=count;
+    s_ui.photo_index=count?(selected.photo_index<count?selected.photo_index:count-1):0;
+    if(!count)memset(&s_ui.photo,0,sizeof(s_ui.photo));
+    xSemaphoreGive(s_ui_lock);
+    // Reload also removes the confirmation/busy overlay after a failed delete.
+    if(count)load_photo();
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+    if(error || scan_error) {
+        s_ui.error=error?UI_ERR_DELETE:UI_ERR_READ;s_ui.notice=2;s_ui.notice_until=now_ms()+2200;
+    } else if(s_ui.error==UI_ERR_NONE) {
+        s_ui.notice=3;s_ui.notice_until=now_ms()+1300;
+    }
+    xSemaphoreGive(s_ui_lock);
+    ESP_LOGI(TAG,"Delete S%06lu/IMG %06lu: %s; gallery=%d",
+             (unsigned long)selected.photo.session,(unsigned long)selected.photo.number,
+             error?strerror(error):"OK",count);
+}
+
 static void take_photo(void)
 {
     s_preview_paused=true;
@@ -139,7 +175,7 @@ static void take_photo(void)
     if (frame) { camera_service_return(frame); }
     frame = camera_service_get();
     if (!frame) { failure = UI_ERR_CAMERA; goto restore; }
-    int result = sd_card_save(frame->buf, frame->len, &saved);
+    int result = sd_card_save_oriented(frame->buf,frame->len,FIXED_PHOTO_TURNS,&saved);
     failure = result == 0 ? UI_ERR_NONE : result == ENOSPC ? UI_ERR_FULL : UI_ERR_WRITE;
     if (!failure) { ESP_LOGI(TAG, "Saved %s (%ux%u, %u bytes)", saved.path,
                              (unsigned)frame->width, (unsigned)frame->height, (unsigned)frame->len); }
@@ -177,10 +213,14 @@ static void camera_preview_task(void *arg)
     (void)arg;
     uint32_t retry_at=now_ms(),stats_at=retry_at;
     unsigned displayed=0,failures=0;
+    uint64_t capture_us=0,decode_us=0,overlay_us=0,wait_us=0;
+    display_stats_t previous;display_get_stats(&previous);
     for (;;) {
         ui_model_t snapshot;
         xSemaphoreTake(s_ui_lock,portMAX_DELAY);snapshot=s_ui;xSemaphoreGive(s_ui_lock);
         if (s_preview_paused || snapshot.page!=UI_LIVE || snapshot.busy) {
+            displayed=0;stats_at=now_ms();
+            capture_us=decode_us=overlay_us=wait_us=0;display_get_stats(&previous);
             vTaskDelay(pdMS_TO_TICKS(3));
             continue;
         }
@@ -209,9 +249,12 @@ static void camera_preview_task(void *arg)
             continue;
         }
         xSemaphoreTake(s_camera_lock,portMAX_DELAY);
+        int64_t capture_started=esp_timer_get_time();
         camera_fb_t *frame=camera_service_get();
+        capture_us+=esp_timer_get_time()-capture_started;
         if (frame) {
             xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            snapshot=s_ui;
             bool live=s_ui.page==UI_LIVE&&!s_ui.busy&&!s_preview_paused;
             xSemaphoreGive(s_ui_lock);
 #if CONFIG_CAMERA_HEADLESS_UI
@@ -219,19 +262,43 @@ static void camera_preview_task(void *arg)
             esp_err_t draw_error=ESP_OK;
 #else
             xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
-            esp_err_t draw_error=live?jpeg_preview_draw(frame->buf,frame->len):ESP_ERR_INVALID_STATE;
+            // The menu may have changed while we waited for LCD ownership.
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            snapshot=s_ui;live=s_ui.page==UI_LIVE&&!s_ui.busy&&!s_preview_paused;
+            xSemaphoreGive(s_ui_lock);
+            esp_err_t draw_error=ESP_ERR_INVALID_STATE;
+            if (live) {
+                int64_t waiting=esp_timer_get_time();
+                draw_error=display_frame_begin_preview();
+                wait_us+=esp_timer_get_time()-waiting;
+                if (draw_error==ESP_OK) {
+                    int64_t phase=esp_timer_get_time();
+                    draw_error=jpeg_preview_draw(frame->buf,frame->len);
+                    decode_us+=esp_timer_get_time()-phase;phase=esp_timer_get_time();
+                    if (draw_error==ESP_OK) { draw_error=ui_display_draw(&snapshot,now_ms()); }
+                    overlay_us+=esp_timer_get_time()-phase;phase=esp_timer_get_time();
+                    esp_err_t present_error=display_frame_end(draw_error==ESP_OK);
+                    wait_us+=esp_timer_get_time()-phase;
+                    if (draw_error==ESP_OK) { draw_error=present_error; }
+                }
+            }
             xSemaphoreGive(s_lcd_lock);
             if(live){web_service_preview(frame->buf,frame->len);}
 #endif
+            size_t preview_bytes=frame->len;
             camera_service_return(frame);
             if (!live) { failures=0; }
-            else if (draw_error==ESP_OK) { ++displayed;failures=0; }
-            else if (++failures>=3) {
-                failures=0;
-                xSemaphoreGive(s_camera_lock);
-                xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=0;s_ui.error=UI_ERR_CAMERA;snapshot=s_ui;xSemaphoreGive(s_ui_lock);
-                draw_ui();web_service_publish(&snapshot);
-                continue;
+            else if (draw_error==ESP_OK) {
+                ++displayed;failures=0;
+                xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+                if(s_ui.error==UI_ERR_PREVIEW)s_ui.error=UI_ERR_NONE;
+                xSemaphoreGive(s_ui_lock);
+            } else {
+                // A decoder/LCD error does not mean the sensor disconnected.
+                ESP_LOGW(TAG,"Preview render %ux%u (%u bytes): %s",
+                         (unsigned)snapshot.preview_width,(unsigned)snapshot.preview_height,
+                         (unsigned)preview_bytes,esp_err_to_name(draw_error));
+                xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.error=UI_ERR_PREVIEW;xSemaphoreGive(s_ui_lock);
             }
         } else if (++failures>=3) {
             failures=0;
@@ -243,16 +310,30 @@ static void camera_preview_task(void *arg)
         xSemaphoreGive(s_camera_lock);
         uint32_t now=now_ms();
         if ((uint32_t)(now-stats_at)>=5000) {
+            display_stats_t current;display_get_stats(&current);
+            unsigned completed=current.preview_frames-previous.preview_frames;
+#if CONFIG_CAMERA_HEADLESS_UI || CONFIG_CAMERA_LCD_ST7735
+            completed=displayed;
+#endif
             xSemaphoreTake(s_ui_lock,portMAX_DELAY);
-            s_ui.fps10=(int)(displayed*10000.0/(uint32_t)(now-stats_at));
+            s_ui.fps10=(int)(completed*10000.0/(uint32_t)(now-stats_at));
             snapshot=s_ui;
             xSemaphoreGive(s_ui_lock);
             ESP_LOGI(TAG,"Preview display %.1f fps; internal=%u PSRAM=%u; page=%d",
-                     displayed*1000.0/(uint32_t)(now-stats_at),
+                     completed*1000.0/(uint32_t)(now-stats_at),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),snapshot.page);
+            if (displayed) {
+                ESP_LOGI(TAG,"Pipeline ms: capture-wait=%.1f JPEG+AA=%.1f UI=%.1f buffer-wait=%.1f LCD=%.1f (overlap); LCD errors=%lu",
+                         capture_us/(1000.0*displayed),
+                         decode_us/(1000.0*displayed),
+                         overlay_us/(1000.0*displayed),wait_us/(1000.0*displayed),
+                         completed?(current.lcd_us-previous.lcd_us)/(1000.0*completed):0.0,
+                         (unsigned long)(current.errors-previous.errors));
+            }
+            capture_us=decode_us=overlay_us=wait_us=0;previous=current;
             displayed=0;stats_at=now;
-            draw_ui();web_service_publish(&snapshot);
+            web_service_publish(&snapshot);
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
@@ -367,6 +448,10 @@ void app_main(void)
     s_ui.sensor=0;
 #if CONFIG_CAMERA_PREVIEW_QQVGA
     s_ui.preview_width=160;s_ui.preview_height=120;
+#elif CONFIG_CAMERA_PREVIEW_VGA
+    s_ui.preview_width=640;s_ui.preview_height=480;
+#elif CONFIG_CAMERA_PREVIEW_HVGA
+    s_ui.preview_width=480;s_ui.preview_height=320;
 #else
     s_ui.preview_width=320;s_ui.preview_height=240;
 #endif
@@ -393,12 +478,15 @@ void app_main(void)
 #if !CONFIG_CAMERA_HEADLESS_UI
         camera_fb_t *first=camera_service_get();
         if (first) {
-            esp_err_t first_error=jpeg_preview_draw(first->buf,first->len);
+            esp_err_t first_error=jpeg_preview_present(first->buf,first->len);
             camera_service_return(first);
             if (first_error==ESP_OK) {
                 ESP_LOGI(TAG,"First preview ready after %lu ms from app_main",(unsigned long)(now_ms()-boot_at));
-            } else { camera_ok=false; }
-        } else { camera_ok=false; }
+            } else {
+                ESP_LOGW(TAG,"First preview render failed: %s; sensor remains connected",esp_err_to_name(first_error));
+                s_ui.error=UI_ERR_PREVIEW;
+            }
+        } else { ESP_LOGW(TAG,"First preview frame unavailable; preview task will retry"); }
 #endif
     }
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.camera=camera_ok;xSemaphoreGive(s_ui_lock);
@@ -408,7 +496,7 @@ void app_main(void)
     ESP_LOGI(TAG, "After SD mount: K1 GPIO14=%d; input configuration follows", gpio_get_level(BOARD_KEY1));
     gpio_dump_io_configuration(stdout, 1ULL << BOARD_KEY1);
     apply_settings();
-    ESP_ERROR_CHECK(xTaskCreate(camera_preview_task,"camera_preview",8192,NULL,5,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(xTaskCreatePinnedToCore(camera_preview_task,"camera_preview",8192,NULL,5,NULL,1)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     bool dirty = true;
     for (;;) {
         uint32_t now = now_ms();
@@ -416,7 +504,9 @@ void app_main(void)
         int had_notice = s_ui.notice;
         ui_tick(&s_ui, now);
         dirty |= had_notice != s_ui.notice;
+        bool restore_photo=had_notice && !s_ui.notice && s_ui.page==UI_GALLERY && s_ui.photo_count>0;
         xSemaphoreGive(s_ui_lock);
+        if(restore_photo)load_photo();
         uint8_t key;
         if (xQueueReceive(s_keys, &key, 0) == pdTRUE) {
             if (key == UI_KEY4 && s_ui.page == UI_LIVE && !s_ui.card) {
@@ -435,6 +525,7 @@ void app_main(void)
             if (action == UI_ACT_CAPTURE) { commit_settings();take_photo(); }
             if (action == UI_ACT_GALLERY) { gallery(); }
             if (action == UI_ACT_LOAD) { load_photo(); }
+            if (action == UI_ACT_DELETE) { delete_photo(); }
             if (action == UI_ACT_APPLY) {
                 apply_settings();s_settings_pending=true;s_settings_changed=now_ms();
             }

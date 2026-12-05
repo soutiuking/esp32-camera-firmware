@@ -29,6 +29,22 @@ int main(void) {
     ui_init(&restored,1);
     assert(ui_settings_decode(&restored,settings,sizeof(settings)));
     assert(restored.resolution == 4);
+    assert(UI_SETTINGS_COUNT==7);
+    ui.page=UI_SETTINGS;ui.selected=6;
+    assert(ui_key(&ui,UI_KEY3,1)==UI_ACT_NONE && ui.selected==0);
+    ui_settings_encode(&ui,settings);
+    assert(settings[2]==5 && settings[10]==0);
+    /* Legacy rotation bytes are ignored, while Wi-Fi and quality survive. */
+    for(unsigned turn=0;turn<4;++turn) {
+        settings[2]=4;settings[7]=0;settings[4]=1;settings[10]=turn;
+        uint32_t sum=2166136261U;
+        for(int i=0;i<16;++i)sum=(sum^settings[i])*16777619U;
+        for(int i=0;i<4;++i)settings[16+i]=sum>>(i*8);
+        assert(ui_settings_decode(&restored,settings,sizeof(settings)));
+        assert(restored.wifi==0 && restored.quality==1);
+        char state[2048];ui_status_json(&restored,0,state,sizeof(state));
+        assert(strstr(state,"\"rotation\":270") && strstr(state,"\"rotationFixed\":true"));
+    }
     ui_init(&ui,0);
     assert(ui.max_resolution == 0);
     ui_photo_size(&ui,&width,&height);
@@ -46,7 +62,13 @@ int main(void) {
     ui.card = 1; ui.photo_count = 3; ui.photo_index = 0; ui.page = UI_GALLERY;
     assert(ui_key(&ui,UI_KEY2,900) == UI_ACT_LOAD && ui.photo_index == 2);
     assert(ui_key(&ui,UI_KEY3,1000) == UI_ACT_LOAD && ui.photo_index == 0);
-    assert(ui_key(&ui,UI_KEY4,1100) == UI_ACT_NONE && ui.page == UI_LIVE);
+    assert(ui_key(&ui,UI_KEY4,1100) == UI_ACT_NONE && ui.page == UI_GALLERY && ui.selected==1 && !ui.busy);
+    assert(ui_key(&ui,UI_KEY1,1110) == UI_ACT_LOAD && ui.page == UI_GALLERY && !ui.selected);
+    assert(ui_key(&ui,UI_KEY4,1120) == UI_ACT_NONE && ui.selected==1);
+    assert(ui_key(&ui,UI_KEY4,1130) == UI_ACT_DELETE && ui.busy && !ui.selected);
+    assert(ui_key(&ui,UI_KEY4,1140) == UI_ACT_NONE && ui.busy);
+    ui.busy=0;ui.photo_count=0;
+    assert(ui_key(&ui,UI_KEY4,1150) == UI_ACT_NONE && ui.page == UI_LIVE);
     ui.busy = 1;
     assert(ui_key(&ui,UI_KEY1,1200) == UI_ACT_NONE && ui.page == UI_LIVE);
     puts("PASS: R8 1920x1080 resolution persistence, R2 stays capped, no-card gallery retry/exit, normal navigation");

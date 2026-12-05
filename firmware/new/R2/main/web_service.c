@@ -131,34 +131,25 @@ static esp_err_t preview_handler(httpd_req_t *r)
 {
     xSemaphoreTake(s_status_lock,portMAX_DELAY);bool busy=s_status.busy || s_status.page!=UI_LIVE || !s_status.camera;xSemaphoreGive(s_status_lock);
     if (busy) { return unavailable(r,"Live view paused"); }
-    if (!s_preview) {
-        uint32_t caps=MALLOC_CAP_8BIT;
-        bool psram=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
-        caps|=psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL;
-        s_preview_capacity=psram ? 65536 : 24576;
-        s_preview=heap_caps_malloc(s_preview_capacity,caps);
-        if (!s_preview) { return unavailable(r,"Low memory; photo downloads remain available"); }
-    }
-    xSemaphoreTake(s_preview_done,0);s_preview_requested=true;
-    if (xSemaphoreTake(s_preview_done,pdMS_TO_TICKS(1500))!=pdTRUE) { s_preview_requested=false;return unavailable(r,"No preview frame"); }
+    uint8_t *copy=heap_caps_malloc(65536,MALLOC_CAP_8BIT);
+    if (!copy) { return unavailable(r,"Low memory"); }
     xSemaphoreTake(s_preview_lock,portMAX_DELAY);
     httpd_resp_set_type(r,"image/jpeg");httpd_resp_set_hdr(r,"Cache-Control","no-store");
-    esp_err_t result=s_preview_size ? httpd_resp_send(r,(const char *)s_preview,s_preview_size) : unavailable(r,"Preview frame too large");
-    xSemaphoreGive(s_preview_lock);return result;
+    size_t size=s_preview_size;
+    if (size && size<=65536) { memcpy(copy,s_preview,size); }
+    else { size=0; }
+    xSemaphoreGive(s_preview_lock);
+    esp_err_t result=size ? httpd_resp_send(r,(const char *)copy,size) : unavailable(r,"Waiting for preview frame");
+    free(copy);return result;
 }
 static esp_err_t stream_handler(httpd_req_t *r)
 {
     if (!s_active) { return unavailable(r,"Wi-Fi disabled"); }
-    if (!s_preview) {
-        bool psram=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
-        s_preview_capacity=psram ? 65536 : 24576;
-        uint32_t caps=MALLOC_CAP_8BIT|(psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
-        s_preview=heap_caps_malloc(s_preview_capacity,caps);
-        if (!s_preview) { return unavailable(r,"Low memory"); }
-    }
     httpd_resp_set_type(r,"multipart/x-mixed-replace;boundary=frame");
     httpd_resp_set_hdr(r,"Cache-Control","no-store, no-cache, must-revalidate");
     httpd_resp_set_hdr(r,"Access-Control-Allow-Origin","*");
+    uint8_t *copy=heap_caps_malloc(s_preview_capacity,MALLOC_CAP_8BIT);
+    if (!copy) { return unavailable(r,"Low memory"); }
     esp_err_t result=ESP_OK;
     while (s_active) {
         xSemaphoreTake(s_status_lock,portMAX_DELAY);
@@ -172,17 +163,20 @@ static esp_err_t stream_handler(httpd_req_t *r)
             continue;
         }
         if (xSemaphoreTake(s_preview_lock,pdMS_TO_TICKS(100))!=pdTRUE) { continue; }
-        if (s_preview_size) {
+        size_t size=s_preview_size;
+        if (size) { memcpy(copy,s_preview,size); }
+        xSemaphoreGive(s_preview_lock);
+        if (size) {
             char part[96];
-            int length=snprintf(part,sizeof(part),"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",(unsigned)s_preview_size);
+            int length=snprintf(part,sizeof(part),"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",(unsigned)size);
             result=length>0 && length<(int)sizeof(part) ? httpd_resp_send_chunk(r,part,length) : ESP_FAIL;
-            if (result==ESP_OK) { result=httpd_resp_send_chunk(r,(const char *)s_preview,s_preview_size); }
+            if (result==ESP_OK) { result=httpd_resp_send_chunk(r,(const char *)copy,size); }
             if (result==ESP_OK) { result=httpd_resp_send_chunk(r,"\r\n",2); }
         }
-        xSemaphoreGive(s_preview_lock);
         if (result!=ESP_OK) { break; }
         vTaskDelay(1);
     }
+    free(copy);
     if (result==ESP_OK) { httpd_resp_send_chunk(r,NULL,0); }
     return result;
 }
@@ -198,10 +192,13 @@ void web_service_publish(const ui_model_t *ui)
 }
 void web_service_preview(const unsigned char *jpeg,size_t size)
 {
-    if (!s_active || !s_preview_requested || !s_preview || xSemaphoreTake(s_preview_lock,0)!=pdTRUE) { return; }
+    if (xSemaphoreTake(s_preview_lock,0)!=pdTRUE) { return; }
+    if (!s_active || !s_preview) { xSemaphoreGive(s_preview_lock);return; }
     s_preview_size=size<=s_preview_capacity ? size : 0;
     if (s_preview_size) { memcpy(s_preview,jpeg,size); }
-    s_preview_requested=false;xSemaphoreGive(s_preview_lock);xSemaphoreGive(s_preview_done);
+    bool requested=s_preview_requested;
+    s_preview_requested=false;xSemaphoreGive(s_preview_lock);
+    if (requested) { xSemaphoreGive(s_preview_done); }
 }
 esp_err_t web_service_wifi(bool enabled)
 {
@@ -212,7 +209,9 @@ esp_err_t web_service_wifi(bool enabled)
         if (s_http) { httpd_stop(s_http);s_http=NULL; }
         esp_err_t error=esp_wifi_stop();
         if (s_initialized) { esp_wifi_deinit();s_initialized=false; }
+        xSemaphoreTake(s_preview_lock,portMAX_DELAY);
         free(s_preview);s_preview=NULL;s_preview_size=0;
+        xSemaphoreGive(s_preview_lock);
         return error;
     }
     static esp_netif_t *netif;
@@ -229,6 +228,12 @@ esp_err_t web_service_wifi(bool enabled)
     if ((error=esp_wifi_set_storage(WIFI_STORAGE_RAM))!=ESP_OK ||
         (error=esp_wifi_set_mode(WIFI_MODE_AP))!=ESP_OK ||
         (error=esp_wifi_set_config(WIFI_IF_AP,&ap))!=ESP_OK || (error=esp_wifi_start())!=ESP_OK) { goto fail; }
+    if (!s_preview) {
+        bool psram=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
+        s_preview_capacity=psram ? 65536 : 24576;
+        s_preview=heap_caps_malloc(s_preview_capacity,MALLOC_CAP_8BIT|(psram?MALLOC_CAP_SPIRAM:MALLOC_CAP_INTERNAL));
+        if (!s_preview) { error=ESP_ERR_NO_MEM;goto fail; }
+    }
     httpd_config_t http=HTTPD_DEFAULT_CONFIG();http.stack_size=8192;http.max_uri_handlers=8;
     http.max_open_sockets=3;http.lru_purge_enable=true;http.send_wait_timeout=4;http.recv_wait_timeout=4;
     error=httpd_start(&s_http,&http);if (error!=ESP_OK) { goto fail; }

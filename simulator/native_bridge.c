@@ -127,11 +127,36 @@ EXPORT const char *lab_photo_page(const char *root,const char *before)
     return json;
 }
 EXPORT int lab_store_init(const char *root) { return photo_store_init(&s_store, root); }
-EXPORT int lab_store_save(const uint8_t *jpeg, size_t size) { return photo_store_save(&s_store, jpeg, size, &s_saved); }
+EXPORT int lab_store_save(const uint8_t *jpeg, size_t size) {
+#ifdef PHOTO_STORE_FIXED_ORIENTATION
+    return photo_store_save_oriented(&s_store,jpeg,size,PHOTO_STORE_FIXED_ORIENTATION,&s_saved);
+#else
+    return photo_store_save(&s_store,jpeg,size,&s_saved);
+#endif
+}
 EXPORT const char *lab_saved_path(void) { return s_saved.path; }
 EXPORT unsigned lab_saved_session(void) { return s_saved.session; }
 EXPORT unsigned lab_saved_number(void) { return s_saved.photo; }
 EXPORT int lab_scan(const char *root) { return photo_gallery_scan(root); }
+EXPORT int lab_delete_selected(const char *root,unsigned now) {
+#ifdef UI_HAS_GALLERY_DELETE
+    int index=s_ui.photo_index;
+    int error=photo_gallery_delete(root,index,s_ui.photo.session,s_ui.photo.number);
+    s_ui.busy=0;s_ui.selected=0;
+    s_ui.error=error?UI_ERR_DELETE:UI_ERR_NONE;
+    s_ui.notice=error?2:3;s_ui.notice_until=now+(error?2200:1300);
+    return error;
+#else
+    (void)root;(void)now;return -1;
+#endif
+}
+EXPORT int lab_has_gallery_delete(void) {
+#ifdef UI_HAS_GALLERY_DELETE
+    return 1;
+#else
+    return 0;
+#endif
+}
 EXPORT int lab_photo_count(void) { return photo_gallery_count(); }
 EXPORT const char *lab_photo_path(int index)
 {

@@ -6,11 +6,18 @@ menu "Camera board"
 
     choice CAMERA_PREVIEW
         prompt "Preview resolution (landscape)"
+        default CAMERA_PREVIEW_HVGA if CAMERA_LCD_ST7789
         default CAMERA_PREVIEW_QVGA
         config CAMERA_PREVIEW_QQVGA
             bool "160 x 120, enlarged 2x on LCD"
         config CAMERA_PREVIEW_QVGA
             bool "320 x 240"
+        config CAMERA_PREVIEW_VGA
+            bool "640 x 480, area-filtered to 320 x 240"
+            depends on CAMERA_LCD_ST7789
+        config CAMERA_PREVIEW_HVGA
+            bool "480 x 320, native rotated LCD pixels (balanced)"
+            depends on CAMERA_LCD_ST7789
     endchoice
 
     config CAMERA_JPEG_QUALITY
@@ -20,8 +27,13 @@ menu "Camera board"
 
     config CAMERA_PREVIEW_JPEG_QUALITY
         int "Preview JPEG quality (larger is smaller/faster)"
-        range 10 40
+        range 9 40
         default 15
+
+    config CAMERA_FAST_JPEG_PREVIEW
+        bool "Use fast table-based RGB565 preview decoder" if !(CAMERA_PREVIEW_VGA || CAMERA_PREVIEW_HVGA)
+        depends on CAMERA_LCD_ST7789 && (CAMERA_PREVIEW_QVGA || CAMERA_PREVIEW_VGA || CAMERA_PREVIEW_HVGA) && !CAMERA_HEADLESS_UI
+        default y
 
     config CAMERA_XCLK_MHZ
         int "Camera XCLK (MHz)"
@@ -52,6 +64,10 @@ menu "Camera board"
         int "LCD SPI clock (MHz)"
         range 5 40
         default 20
+    config CAMERA_LCD_ROTATE_180
+        bool
+        depends on CAMERA_LCD_ST7789
+        default y
     config CAMERA_LCD_BGR
         bool "LCD uses BGR element order"
         default n

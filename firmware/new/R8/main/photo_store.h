@@ -22,3 +22,7 @@ typedef struct {
 int photo_store_init(photo_store_t *store, const char *root);
 int photo_store_save(photo_store_t *store, const uint8_t *jpeg, size_t size,
                      photo_saved_t *saved);
+#define PHOTO_STORE_ORIENTED_SUPPORTED 1
+#define PHOTO_STORE_FIXED_ORIENTATION 3
+int photo_store_save_oriented(photo_store_t *store,const uint8_t *jpeg,size_t size,
+                              unsigned quarter_turns,photo_saved_t *saved);

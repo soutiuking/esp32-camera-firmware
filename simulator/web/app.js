@@ -42,11 +42,12 @@ function render(next){
     $('#resolution').textContent=next.width+' × '+next.height;
     $('#quality').textContent='Q'+next.quality;
     $('#session').textContent=String(next.session).padStart(3,'0')+' / '+String(next.number).padStart(4,'0');
-    $('#status').textContent=next.busy?'正在保存':next.error?['','未插卡','卡已满','相机断开','写入失败','读取失败'][next.error]:'就绪';
+    $('#status').textContent=next.busy?(next.page===2?'正在删除':'正在保存'):next.error?['','未插卡','卡已满','相机断开','写入失败','读取失败','删除失败','预览失败重试'][next.error]:'就绪';
     $('#led1').classList.toggle('on',!!next.led1);$('#led2').classList.toggle('on',!!next.led2);
     for(const i of [1,2])document.getElementById('led'+i).style.opacity=next['led'+i]?next['led'+i+'Percent']/100:.15;
     $('#press-count').textContent=next.presses[3];$('#card-location').textContent=next.virtualCard;
-    for(let i=0;i<4;i++)document.getElementById('key-label-'+(i+1)).textContent=labels[next.page][i];
+    const localLabels=next.rotationFixed&&next.page===2?(next.selected===1?['取消','取消','取消','确认删除']:['返回','上一张','下一张',next.photoCount?'删除':'取景']):labels[next.page];
+    for(let i=0;i<4;i++)document.getElementById('key-label-'+(i+1)).textContent=localLabels[i];
     document.querySelector('[data-fault="no_card"]').checked=!next.card;
     document.querySelector('[data-fault="camera"]').checked=!next.camera;
     document.querySelector('[data-fault="full"]').checked=next.full;
@@ -67,9 +68,10 @@ function render(next){
   $('#resolution').textContent=next.width+' × '+next.height;
   $('#quality').textContent='Q'+next.quality;
   $('#session').textContent=String(next.session).padStart(3,'0')+' / '+String(next.number).padStart(4,'0');
-  $('#status').textContent=next.busy?'正在拍摄 / 写卡':next.error?['','未插入 SD 卡','SD 卡已满','摄像头错误','写卡失败','读取失败'][next.error]:(next.card?'已就绪':'未检测到 SD 卡');
+  $('#status').textContent=next.busy?(next.page===2?'正在删除':'正在拍摄 / 写卡'):next.error?['','未插入 SD 卡','SD 卡已满','摄像头错误','写卡失败','读取失败','删除失败','预览失败重试'][next.error]:(next.card?'已就绪':'未检测到 SD 卡');
   $('#led1').classList.toggle('on',!!next.led1);$('#led2').classList.toggle('on',!!next.led2);
-  for(let i=0;i<4;i++)document.getElementById('key-label-'+(i+1)).textContent=(labels[next.page]||labels[0])[i];
+  const remoteLabels=next.rotationFixed&&next.page===2?(next.selected===1?['取消','取消','取消','确认删除']:['返回','上一张','下一张',next.photoCount?'删除':'取景']):(labels[next.page]||labels[0]);
+  for(let i=0;i<4;i++)document.getElementById('key-label-'+(i+1)).textContent=remoteLabels[i];
   $('#remote-status').textContent=(next.camera?'摄像头在线':'摄像头离线')+' · '+(next.card?'SD 卡已挂载':'未检测到 SD 卡')+' · Wi‑Fi '+(next.wifiActive?'开启':'关闭')+' · FPS '+Number(next.fps||0).toFixed(1);
   $('#photo-summary').textContent='设备页面：'+next.pageName+'。电脑按键将作为 K1–K4 请求送入设备按键队列。';
   $('#press-count').textContent='—';$('#card-location').textContent='相机 SD 卡';
@@ -117,7 +119,7 @@ async function poll(){
     const response=await fetch(remote?'/api/remote/state':'/api/state',{cache:'no-store'});
     if(!response.ok)throw new Error(await response.text()||('HTTP '+response.status));
     const next=await response.json();render(next);
-    if(remote&&Date.now()-lastScreen>250){
+    if(remote&&Date.now()-lastScreen>0){
       try{
         if(remoteViewSource==='camera')await updateRemoteCamera();
         else if(remoteViewSource==='composite')await updateRemoteComposite();
@@ -207,10 +209,10 @@ document.querySelectorAll('[data-fault]').forEach(input=>input.addEventListener(
 $('#bounce').addEventListener('click',()=>press(4,'bounce'));$('#hold').addEventListener('click',()=>press(4,'hold'));
 $('#reboot').addEventListener('click',()=>command({command:'reboot'}));
 $('#download').addEventListener('click',async()=>{
-  const remote=$('#operation-mode').value==='host',url=remote?'/api/remote/screen.png':frameUrl();
+  const remote=$('#operation-mode').value==='host',url=remote?(remoteViewSource==='camera'?'/api/remote/preview.jpg':remoteViewSource==='composite'?'/api/remote/composite.png':'/api/remote/screen.png'):frameUrl();
   try{const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
     const object=URL.createObjectURL(await response.blob()),a=document.createElement('a');
-    a.href=object;a.download='camera-screen-'+Date.now()+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(object),1000);
+    a.href=object;a.download='camera-screen-'+Date.now()+(remote&&remoteViewSource==='camera'?'.jpg':'.png');a.click();setTimeout(()=>URL.revokeObjectURL(object),1000);
   }catch(error){toast('导出失败：'+error.message);}
 });
 document.addEventListener('keydown',event=>{
@@ -218,6 +220,6 @@ document.addEventListener('keydown',event=>{
   const map={Escape:1,'1':1,ArrowLeft:2,ArrowUp:2,'2':2,ArrowRight:3,ArrowDown:3,'3':3,' ':4,Enter:4,'4':4};
   const key=map[event.key];if(key){event.preventDefault();press(key);}
 });
-poll();setInterval(poll,220);
+poll();setInterval(poll,80);
 new ResizeObserver(()=>screenSize()).observe($('.screen-bezel'));
 $('#screen-mode').addEventListener('change',async event=>{previewMode=event.target.value;screenSize();await updateFrame();});

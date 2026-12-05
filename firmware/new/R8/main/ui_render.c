@@ -22,6 +22,8 @@ static const char *error_text(int error)
     case UI_ERR_CAMERA: return "摄像头未连接";
     case UI_ERR_WRITE: return "保存失败，请检查卡";
     case UI_ERR_READ: return "照片读取失败";
+    case UI_ERR_DELETE: return "删除失败，请检查卡";
+    case UI_ERR_PREVIEW: return "预览失败，正在重试";
     default: return "";
     }
 }
@@ -34,7 +36,7 @@ static void footer(const ui_painter_t *p, const char *a, const char *b, const ch
     for (int i = 0; i < 4; ++i) {
         char label[40];
         snprintf(label, sizeof(label), "%d %s", i + 1, labels[i]);
-        text(p, i * 80 + 7, 223, label, i == 3 ? ACCENT : MUTED);
+        text(p, (3-i) * 80 + 7, 223, label, i == 3 ? ACCENT : MUTED);
     }
 }
 
@@ -117,7 +119,7 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
         } else {
             heading(p, ui->card ? "还没有照片" : "请插入存储卡", "返回取景，按 K4 拍下第一张");
         }
-        footer(p, "返回", "上一张", "下一张", "取景");
+        footer(p, "返回", "上一张", "下一张", ui->card && ui->photo_count>0 ? "删除" : "取景");
     } else {
         heading(p, "相机开发板", "ST7789 / 320 x 240 横屏");
         text(p, 16, 92, ui->profile == 1 ? "N16R2  2MB PSRAM" : "N16R8  8MB PSRAM", TEXT);
@@ -127,11 +129,16 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
         text(p, 16, 188, "拍摄与预览参数独立", MUTED);
         footer(p, "返回", "", "", "取景");
     }
-    if (ui->busy || ui->notice || ui->error) {
+    if(ui->page==UI_GALLERY && ui->selected==1 && !ui->busy) {
+        box(p,16,78,288,86,BG);
+        text(p,30,90,"删除当前照片？",ERROR);
+        text(p,30,116,"K4 确认删除，K1 取消",TEXT);
+        text(p,30,140,"删除后无法恢复",MUTED);
+    } else if (ui->busy || ui->notice || ui->error) {
         uint16_t color = ui->error ? ERROR : ACCENT;
         box(p, 25, 98, 270, 48, BG);
         box(p, 25, 98, 4, 48, color);
-        const char *message = ui->busy ? "正在保存，请稍候" : ui->error ? error_text(ui->error) : "照片已保存";
+        const char *message = ui->busy ? (ui->page==UI_GALLERY?"正在删除，请稍候":"正在保存，请稍候") : ui->error ? error_text(ui->error) : ui->notice==3?"照片已删除":"照片已保存";
         text(p, 44, 115, message, color);
     }
 }

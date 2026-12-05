@@ -1,6 +1,12 @@
 #include "ui_model.h"
 #include <string.h>
 #include <stdio.h>
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#ifndef CONFIG_CAMERA_PREVIEW_JPEG_QUALITY
+#define CONFIG_CAMERA_PREVIEW_JPEG_QUALITY 9
+#endif
 
 void ui_init(ui_model_t *ui, int profile)
 {
@@ -40,6 +46,15 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
     ui_tick(ui, now);
     if (key < UI_KEY1 || key > UI_KEY4 || ui->busy) { return UI_ACT_NONE; }
     ui->notice = 0;
+    if(ui->page==UI_GALLERY && ui->selected==1) {
+        if(key==UI_KEY4 && ui->card && ui->photo_count>0) {
+            ui->selected=0;ui->busy=1;ui->error=UI_ERR_NONE;
+            return UI_ACT_DELETE;
+        }
+        // Reload the photo to remove the confirmation panel after cancellation.
+        ui->selected=0;ui->error=ui->card?UI_ERR_NONE:UI_ERR_NO_CARD;
+        return ui->card && ui->photo_count>0?UI_ACT_LOAD:UI_ACT_NONE;
+    }
     if (key == UI_KEY1) {
         if (ui->page == UI_LIVE) { ui->page = UI_MENU; ui->selected = 0; }
         else { ui->page = UI_LIVE; }
@@ -49,6 +64,7 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
     if (ui->page == UI_LIVE) {
         if (key == UI_KEY2) {
             ui->page = UI_GALLERY;
+            ui->selected=0;
             return UI_ACT_GALLERY;
         }
         if (key == UI_KEY3) { ui->page = UI_SETTINGS; ui->selected = 0; return UI_ACT_NONE; }
@@ -67,7 +83,11 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
         return UI_ACT_NONE;
     }
     if (ui->page == UI_GALLERY) {
-        if (key == UI_KEY4) { ui->page = UI_LIVE; return UI_ACT_NONE; }
+        if (key == UI_KEY4) {
+            if(ui->card && ui->photo_count>0) {ui->selected=1;ui->error=UI_ERR_NONE;}
+            else {ui->page=UI_LIVE;}
+            return UI_ACT_NONE;
+        }
         if (!ui->card) {
             ui->error = UI_ERR_NO_CARD;
             // K2 explicitly retries mounting/scanning even when already in
@@ -101,7 +121,7 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
 void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES])
 {
     memset(output, 0, UI_SETTINGS_BYTES);
-    output[0] = 'S'; output[1] = '3'; output[2] = 3;
+    output[0] = 'S'; output[1] = '3'; output[2] = 5;
     output[3] = ui->resolution; output[4] = ui->quality;
     output[5] = ui->grid; output[6] = ui->review; output[7] = ui->wifi;
     output[8] = ui->led1_percent; output[9] = ui->led2_percent;
@@ -113,7 +133,7 @@ void ui_settings_encode(const ui_model_t *ui, uint8_t output[UI_SETTINGS_BYTES])
 bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
 {
     if (size != UI_SETTINGS_BYTES || data[0] != 'S' || data[1] != '3' ||
-        (data[2] < 1 || data[2] > 3) ||
+        (data[2] < 1 || data[2] > 5) || (data[2] == 4 && data[10] > 3) ||
         data[3] > 4 || data[4] > 2 || data[5] > 1 || data[6] > 1 || data[7] > 1 ||
         data[8] > 100 || data[9] > 100) { return false; }
     uint32_t checksum = 2166136261U, stored = 0;
@@ -121,11 +141,10 @@ bool ui_settings_decode(ui_model_t *ui, const uint8_t *data, unsigned size)
     for (int i = 0; i < 4; ++i) { stored |= (uint32_t)data[16 + i] << (i * 8); }
     if (stored != checksum) { return false; }
     ui->resolution = data[3] > ui->max_resolution ? 0 : data[3];
-    ui->quality = data[2] < 3 && data[4] == 1 ? 2 : data[4];
+    ui->quality = data[4];
     ui->grid = data[5]; ui->review = data[6];
-    // Version 1 predates the new default-on policy. Migrate old records so
-    // firmware upgrades do not silently keep Wi-Fi disabled from stale NVS.
-    ui->wifi = data[2] == 1 ? 1 : data[7];
+    // Defaults apply only when no valid settings record exists.
+    ui->wifi = data[7];
     ui->led1_percent = data[8]; ui->led2_percent = data[9];
     return true;
 }
@@ -138,15 +157,16 @@ int ui_status_json(const ui_model_t *ui, uint32_t now, char *output, unsigned ca
         "{\"page\":%d,\"selected\":%d,\"profile\":%d,\"sensor\":%d,"
         "\"card\":%d,\"camera\":%d,\"busy\":%d,\"error\":%d,\"notice\":%d,"
         "\"width\":%d,\"height\":%d,\"quality\":%d,\"grid\":%d,\"review\":%d,"
-        "\"photoIndex\":%d,\"photoCount\":%d,\"session\":%lu,\"number\":%lu,"
+        "\"photoIndex\":%d,\"photoCount\":%d,\"photoSession\":%lu,\"photoNumber\":%lu,\"session\":%lu,\"number\":%lu,"
         "\"led1\":%d,\"led2\":%d,\"led1Percent\":%d,\"led2Percent\":%d,"
         "\"wifi\":%d,\"wifiActive\":%d,\"wifiError\":%d,\"settingsError\":%d,"
-        "\"fps\":%d.%d,\"previewWidth\":%d,\"previewHeight\":%d,\"previewQuality\":15}",
+        "\"fps\":%d.%d,\"previewWidth\":%d,\"previewHeight\":%d,\"previewQuality\":%d,\"rotation\":270,\"rotationFixed\":true}",
         ui->page,ui->selected,ui->profile,ui->sensor,ui->card,ui->camera,ui->busy,ui->error,ui->notice,
         width,height,ui_jpeg_quality(ui),ui->grid,ui->review,ui->photo_index,ui->photo_count,
+        (unsigned long)ui->photo.session,(unsigned long)ui->photo.number,
         (unsigned long)ui->session,(unsigned long)ui->number,led1,led2,ui->led1_percent,ui->led2_percent,
         ui->wifi,ui->wifi_active,ui->wifi_error,ui->settings_error,ui->fps10 / 10,ui->fps10 % 10,
-        ui->preview_width,ui->preview_height);
+        ui->preview_width,ui->preview_height,CONFIG_CAMERA_PREVIEW_JPEG_QUALITY);
 }
 
 void ui_capture_result(ui_model_t *ui, int error, uint32_t session, uint32_t number, uint32_t now)

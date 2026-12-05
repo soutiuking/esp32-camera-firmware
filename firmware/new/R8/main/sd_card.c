@@ -258,3 +258,6 @@ int sd_card_save(const unsigned char *jpeg, size_t size, photo_saved_t *saved)
 {
     return s_mounted ? photo_store_save(&s_store, jpeg, size, saved) : ENODEV;
 }
+
+int sd_card_save_oriented(const unsigned char *jpeg,size_t size,unsigned turns,photo_saved_t *saved)
+{ return s_mounted ? photo_store_save_oriented(&s_store,jpeg,size,turns,saved) : ENODEV; }

@@ -18,9 +18,15 @@ if (-not (Test-Path -LiteralPath $screenBackup)) {
 }
 $smallScreen = $Screen -eq 'st7735'
 $screenValues = [ordered]@{
+    CAMERA_HEADLESS_UI = 'n'
+    CAMERA_PREVIEW_QQVGA = 'n'
+    CAMERA_PREVIEW_QVGA = $(if ($smallScreen) {'y'} else {'n'})
+    CAMERA_PREVIEW_VGA = 'n'
+    CAMERA_PREVIEW_HVGA = $(if ($smallScreen) {'n'} else {'y'})
     CAMERA_LCD_ST7735 = $(if ($smallScreen) {'y'} else {'n'})
     CAMERA_LCD_ST7789 = $(if ($smallScreen) {'n'} else {'y'})
-    CAMERA_LCD_CLOCK_MHZ = $(if ($smallScreen) {'5'} else {'20'})
+    CAMERA_LCD_CLOCK_MHZ = $(if ($smallScreen) {'5'} else {'40'})
+    CAMERA_LCD_ROTATE_180 = $(if ($smallScreen) {'n'} else {'y'})
     CAMERA_LCD_BGR = $(if ($smallScreen) {'y'} else {'n'})
     CAMERA_LCD_INVERT = $(if ($smallScreen) {'n'} else {'y'})
     CAMERA_LCD_MIRROR_X = 'y'
