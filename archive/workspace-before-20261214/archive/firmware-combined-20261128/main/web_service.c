@@ -1,0 +1,207 @@
+#include "web_service.h"
+#include "photo_access.h"
+#include "photo_store.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_http_server.h"
+#include "esp_wifi.h"
+#include "esp_event.h"
+#include "esp_netif.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "cJSON.h"
+#include "freertos/task.h"
+
+static const char *TAG="camera_web";
+static SemaphoreHandle_t s_storage, s_status_lock, s_preview_lock, s_preview_done;
+static ui_model_t s_status;
+static httpd_handle_t s_http;
+static bool s_initialized, s_active;
+static volatile bool s_preview_requested;
+static uint8_t *s_preview;
+static size_t s_preview_size, s_preview_capacity;
+extern const uint8_t html_start[] asm("_binary_index_html_start");
+extern const uint8_t html_end[] asm("_binary_index_html_end");
+extern const uint8_t css_start[] asm("_binary_style_css_start");
+extern const uint8_t css_end[] asm("_binary_style_css_end");
+extern const uint8_t js_start[] asm("_binary_app_js_start");
+extern const uint8_t js_end[] asm("_binary_app_js_end");
+
+static esp_err_t unavailable(httpd_req_t *r,const char *message)
+{ httpd_resp_set_status(r,"503 Service Unavailable"); httpd_resp_set_hdr(r,"Retry-After","2"); return httpd_resp_sendstr(r,message); }
+static bool storage_take(void) { return xSemaphoreTake(s_storage,pdMS_TO_TICKS(100))==pdTRUE; }
+static esp_err_t asset(httpd_req_t *r)
+{
+    const uint8_t *start=html_start,*end=html_end;
+    const char *type="text/html; charset=utf-8";
+    if (!strcmp(r->uri,"/style.css")) { start=css_start;end=css_end;type="text/css; charset=utf-8"; }
+    if (!strcmp(r->uri,"/app.js")) { start=js_start;end=js_end;type="text/javascript; charset=utf-8"; }
+    httpd_resp_set_type(r,type);httpd_resp_set_hdr(r,"X-Content-Type-Options","nosniff");
+    return httpd_resp_send(r,(const char *)start,end-start);
+}
+static esp_err_t state_handler(httpd_req_t *r)
+{
+    ui_model_t snapshot;
+    xSemaphoreTake(s_status_lock,portMAX_DELAY); snapshot=s_status; xSemaphoreGive(s_status_lock);
+    char json[2048];
+    int len=ui_status_json(&snapshot,(uint32_t)(esp_timer_get_time()/1000),json,sizeof(json));
+    if (len<0 || len>=sizeof(json)) { return ESP_FAIL; }
+    httpd_resp_set_type(r,"application/json");httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    return httpd_resp_send(r,json,len);
+}
+static esp_err_t photos_handler(httpd_req_t *r)
+{
+    xSemaphoreTake(s_status_lock,portMAX_DELAY);bool card=s_status.card;xSemaphoreGive(s_status_lock);
+    if (!card) { return unavailable(r,"No card"); }
+    char query[128],before[40]; uint32_t batch=0,number=0;
+    if (httpd_req_get_url_query_str(r,query,sizeof(query))==ESP_OK &&
+        httpd_query_key_value(query,"before",before,sizeof(before))==ESP_OK) {
+        // Cursor uses the same strict ID, avoiding ambiguous integer parsing.
+        if (photo_id_parse(before,&batch,&number)) { return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid cursor"); }
+    }
+    photo_entry_t *entries=calloc(PHOTO_WEB_PAGE,sizeof(*entries));
+    if (!entries) { return unavailable(r,"Low memory"); }
+    int count=0,more=0;
+    if (!storage_take()) { free(entries);return unavailable(r,"Storage busy"); }
+    int error=photo_list_page("/sdcard/DCIM",batch,number,entries,&count,&more);
+    xSemaphoreGive(s_storage);
+    if (error) { free(entries);return unavailable(r,"Storage unavailable"); }
+    cJSON *object=cJSON_CreateObject(),*array=cJSON_CreateArray();
+    if (!object || !array) { cJSON_Delete(object);cJSON_Delete(array);free(entries);return unavailable(r,"Low memory"); }
+    cJSON_AddItemToObject(object,"photos",array);
+    char id[40]="";
+    for (int i=0;i<count;++i) {
+        photo_entry_t *p=&entries[i];
+        snprintf(id,sizeof(id),"SESSION_%06lu/IMG_%06lu_%06lu.JPG",(unsigned long)p->session,(unsigned long)p->session,(unsigned long)p->number);
+        cJSON *item=cJSON_CreateObject();
+        if (!item) { cJSON_Delete(object);free(entries);return unavailable(r,"Low memory"); }
+        cJSON_AddStringToObject(item,"id",id);cJSON_AddNumberToObject(item,"session",p->session);
+        cJSON_AddNumberToObject(item,"number",p->number);cJSON_AddNumberToObject(item,"bytes",p->bytes);
+        cJSON_AddItemToArray(array,item);
+    }
+    cJSON_AddBoolToObject(object,"more",more);cJSON_AddStringToObject(object,"next",more ? id : "");
+    char *json=cJSON_PrintUnformatted(object);cJSON_Delete(object);free(entries);
+    if (!json) { return unavailable(r,"Low memory"); }
+    httpd_resp_set_type(r,"application/json");httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    esp_err_t result=httpd_resp_sendstr(r,json);free(json);return result;
+}
+static esp_err_t photo_handler(httpd_req_t *r)
+{
+    // Only canonical ASCII IDs are accepted, never arbitrary paths or URLs.
+    char query[160],id[64],path[PHOTO_PATH_MAX],download[8];
+    if (httpd_req_get_url_query_str(r,query,sizeof(query))!=ESP_OK ||
+        httpd_query_key_value(query,"id",id,sizeof(id))!=ESP_OK ||
+        photo_id_path("/sdcard/DCIM",id,path,sizeof(path))) {
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid photo ID");
+    }
+    if (!storage_take()) { return unavailable(r,"Storage busy"); }
+    FILE *file=fopen(path,"rb");
+    xSemaphoreGive(s_storage);
+    if (!file) { return httpd_resp_send_err(r,HTTPD_404_NOT_FOUND,"Photo not found"); }
+    httpd_resp_set_type(r,"image/jpeg");httpd_resp_set_hdr(r,"X-Content-Type-Options","nosniff");
+    if (httpd_query_key_value(query,"download",download,sizeof(download))==ESP_OK && !strcmp(download,"1")) {
+        char header[80];snprintf(header,sizeof(header),"attachment; filename=\"%s\"",id+15);
+        httpd_resp_set_hdr(r,"Content-Disposition",header);
+    }
+    char *buffer=heap_caps_malloc(4096,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+    if (!buffer) {
+        xSemaphoreTake(s_storage,portMAX_DELAY);fclose(file);xSemaphoreGive(s_storage);
+        return unavailable(r,"Low memory");
+    }
+    esp_err_t result=ESP_OK;
+    for (;;) {
+        // Release the card before network sends; capture has priority over a
+        // stalled browser. All FAT access is serialized with the application.
+        if (xSemaphoreTake(s_storage,pdMS_TO_TICKS(8000))!=pdTRUE) { result=ESP_FAIL;break; }
+        size_t n=fread(buffer,1,4096,file);int failed=ferror(file);
+        xSemaphoreGive(s_storage);
+        if (failed) { result=ESP_FAIL;break; }
+        if (!n) { break; }
+        result=httpd_resp_send_chunk(r,buffer,n);
+        if (result!=ESP_OK) { break; }
+        vTaskDelay(1);
+    }
+    xSemaphoreTake(s_storage,portMAX_DELAY);fclose(file);xSemaphoreGive(s_storage);free(buffer);
+    if (result==ESP_OK) { return httpd_resp_send_chunk(r,NULL,0); }
+    return result;
+}
+static esp_err_t preview_handler(httpd_req_t *r)
+{
+    xSemaphoreTake(s_status_lock,portMAX_DELAY);bool busy=s_status.busy || s_status.page!=UI_LIVE || !s_status.camera;xSemaphoreGive(s_status_lock);
+    if (busy) { return unavailable(r,"Live view paused"); }
+    if (!s_preview) {
+        uint32_t caps=MALLOC_CAP_8BIT;
+        bool psram=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
+        caps|=psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL;
+        s_preview_capacity=psram ? 65536 : 24576;
+        s_preview=heap_caps_malloc(s_preview_capacity,caps);
+        if (!s_preview) { return unavailable(r,"Low memory; photo downloads remain available"); }
+    }
+    xSemaphoreTake(s_preview_done,0);s_preview_requested=true;
+    if (xSemaphoreTake(s_preview_done,pdMS_TO_TICKS(1500))!=pdTRUE) { s_preview_requested=false;return unavailable(r,"No preview frame"); }
+    xSemaphoreTake(s_preview_lock,portMAX_DELAY);
+    httpd_resp_set_type(r,"image/jpeg");httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    esp_err_t result=s_preview_size ? httpd_resp_send(r,(const char *)s_preview,s_preview_size) : unavailable(r,"Preview frame too large");
+    xSemaphoreGive(s_preview_lock);return result;
+}
+esp_err_t web_service_init(SemaphoreHandle_t storage_lock)
+{
+    s_storage=storage_lock;
+    s_status_lock=xSemaphoreCreateMutex();s_preview_lock=xSemaphoreCreateMutex();s_preview_done=xSemaphoreCreateBinary();
+    return s_storage && s_status_lock && s_preview_lock && s_preview_done ? ESP_OK : ESP_ERR_NO_MEM;
+}
+void web_service_publish(const ui_model_t *ui)
+{
+    xSemaphoreTake(s_status_lock,portMAX_DELAY);s_status=*ui;xSemaphoreGive(s_status_lock);
+}
+void web_service_preview(const unsigned char *jpeg,size_t size)
+{
+    if (!s_active || !s_preview_requested || !s_preview || xSemaphoreTake(s_preview_lock,0)!=pdTRUE) { return; }
+    s_preview_size=size<=s_preview_capacity ? size : 0;
+    if (s_preview_size) { memcpy(s_preview,jpeg,size); }
+    s_preview_requested=false;xSemaphoreGive(s_preview_lock);xSemaphoreGive(s_preview_done);
+}
+esp_err_t web_service_wifi(bool enabled)
+{
+    if (enabled==s_active) { return ESP_OK; }
+    if (!enabled) {
+        s_active=false;s_preview_requested=false;
+        if (s_http) { httpd_stop(s_http);s_http=NULL; }
+        esp_err_t error=esp_wifi_stop();
+        if (s_initialized) { esp_wifi_deinit();s_initialized=false; }
+        free(s_preview);s_preview=NULL;s_preview_size=0;
+        return error;
+    }
+    static esp_netif_t *netif;
+    if (!netif) {
+        esp_err_t err=esp_netif_init();if (err!=ESP_OK) { return err; }
+        err=esp_event_loop_create_default();if (err!=ESP_OK && err!=ESP_ERR_INVALID_STATE) { return err; }
+        netif=esp_netif_create_default_wifi_ap();if (!netif) { return ESP_ERR_NO_MEM; }
+    }
+    wifi_init_config_t config=WIFI_INIT_CONFIG_DEFAULT();
+    esp_err_t error=esp_wifi_init(&config);if (error!=ESP_OK) { return error; }
+    s_initialized=true;
+    wifi_config_t ap={.ap={.ssid="S3-CAMERA",.ssid_len=9,.password="camera-s3",.channel=1,
+        .max_connection=2,.authmode=WIFI_AUTH_WPA2_PSK,.pmf_cfg.required=false}};
+    if ((error=esp_wifi_set_storage(WIFI_STORAGE_RAM))!=ESP_OK ||
+        (error=esp_wifi_set_mode(WIFI_MODE_AP))!=ESP_OK ||
+        (error=esp_wifi_set_config(WIFI_IF_AP,&ap))!=ESP_OK || (error=esp_wifi_start())!=ESP_OK) { goto fail; }
+    httpd_config_t http=HTTPD_DEFAULT_CONFIG();http.stack_size=8192;http.max_uri_handlers=8;
+    http.max_open_sockets=3;http.lru_purge_enable=true;http.send_wait_timeout=4;http.recv_wait_timeout=4;
+    error=httpd_start(&s_http,&http);if (error!=ESP_OK) { goto fail; }
+    const httpd_uri_t handlers[]={
+        {.uri="/",.method=HTTP_GET,.handler=asset},{.uri="/style.css",.method=HTTP_GET,.handler=asset},
+        {.uri="/app.js",.method=HTTP_GET,.handler=asset},{.uri="/api/state",.method=HTTP_GET,.handler=state_handler},
+        {.uri="/api/photos",.method=HTTP_GET,.handler=photos_handler},{.uri="/api/photo",.method=HTTP_GET,.handler=photo_handler},
+        {.uri="/api/preview.jpg",.method=HTTP_GET,.handler=preview_handler},
+    };
+    for (unsigned i=0;i<sizeof(handlers)/sizeof(handlers[0]);++i) {
+        error=httpd_register_uri_handler(s_http,&handlers[i]);if (error!=ESP_OK) { goto fail; }
+    }
+    s_active=true;ESP_LOGI(TAG,"Wi-Fi AP S3-CAMERA, password camera-s3, http://192.168.4.1");return ESP_OK;
+fail:
+    if (s_http) { httpd_stop(s_http);s_http=NULL; }
+    esp_wifi_stop();esp_wifi_deinit();s_initialized=false;return error;
+}

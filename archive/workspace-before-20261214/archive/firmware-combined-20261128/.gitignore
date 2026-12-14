@@ -1,0 +1,7 @@
+build*/
+sdkconfig*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+managed_components/
+*.map
+__pycache__/

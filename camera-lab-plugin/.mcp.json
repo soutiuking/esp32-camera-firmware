@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "esp32_camera_lab": {
+      "command": "C:\\Users\\Lenovo\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\python\\python.exe",
+      "args": ["D:\\esp32相机\\camera-lab-plugin\\mcp_server.py"],
+      "enabled": true
+    }
+  }
+}

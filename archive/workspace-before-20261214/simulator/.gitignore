@@ -1,0 +1,4 @@
+__pycache__/
+*.dll
+*.obj
+*.so

@@ -1,0 +1,4 @@
+interface:
+  display_name: "ESP32 相机实验室"
+  short_description: "在本地测试相机取景、相册、四键操作和软件消抖，无需重复烧录开发板"
+  default_prompt: "使用 $esp32-camera-lab 打开本地相机预览器，检查 K4 拍照、相册回看和软件消抖。"

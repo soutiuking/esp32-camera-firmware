@@ -1,0 +1,7 @@
+{
+  "name": "esp32-camera-lab",
+  "version": "0.3.0",
+  "description": "Local 320x240 ESP32-S3 camera UI, software-button and virtual-card testing using the actual firmware C modules.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

@@ -1,0 +1,266 @@
+"""Behavior checks against the same compiled C modules used by the board."""
+import json
+import ctypes as C
+import numpy as np
+from io import BytesIO
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from PIL import Image
+from server import Lab, Handler
+import threading
+from http.server import ThreadingHTTPServer
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+class LabTests(unittest.TestCase):
+    def setUp(self):
+        self.directory=tempfile.TemporaryDirectory(prefix="s3test-")
+        self.lab=Lab(Path(self.directory.name))
+    def tearDown(self):self.directory.cleanup()
+    def key(self,key,mode="tap"):
+        return self.lab.command({"command":"key","key":key,"mode":mode})
+    def finish(self):
+        self.lab.offset+=800;self.lab.advance();return self.lab.state()
+    def fault(self,kind,enabled):return self.lab.command({"command":"fault","kind":kind,"enabled":enabled})
+    def setting(self,index):
+        if self.lab.native_state()['page']!=0:self.key(1)
+        self.key(3)
+        for _ in range(index):self.key(3)
+        self.key(4);self.key(1)
+
+    def test_persistent_defaults_leds_wifi_resolution(self):
+        s=self.lab.state();self.assertEqual((s['led1Percent'],s['led2Percent'],s['wifi']),(20,20,0))
+        self.setting(0);self.setting(1);self.setting(4);self.setting(5);self.setting(6)
+        s=self.lab.state();self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,10,1,30,30))
+        self.lab.reset();s=self.lab.state()
+        self.assertEqual((s['width'],s['quality'],s['wifiActive'],s['led1Percent'],s['led2Percent']),(640,10,1,30,30))
+        self.assertEqual((s['previewWidth'],s['previewHeight'],s['previewQuality']),(320,240,15))
+        self.key(4);self.finish()
+        file=next(self.lab.card_root.glob('SESSION_*/*.JPG'))
+        with Image.open(file) as image:self.assertEqual(image.size,(640,480))
+        # The exact shared binary format rejects corruption and future versions.
+        bytes_=bytearray((self.lab.data/'settings.bin').read_bytes());bytes_[8]^=1
+        (self.lab.data/'settings.bin').write_bytes(bytes_)
+        self.lab.reset();s=self.lab.state()
+        self.assertEqual((s['width'],s['led1Percent'],s['led2Percent'],s['wifi']),(320,20,20,0))
+
+    def test_pixel_parity_full_frame_and_firmware_strips(self):
+        for target in ['live','settings','wifi','menu']:
+            if target=='settings':self.key(3)
+            if target=='wifi':
+                for _ in range(5):self.key(3)
+            if target=='menu':self.key(1);self.key(1)
+            now=self.lab.now()
+            full=np.zeros(76800,dtype=np.uint16);mask=np.zeros(76800,dtype=np.uint8)
+            self.lab.lib.lab_render(now,full.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+            for y in range(0,240,4):
+                stripe=np.zeros(1280,dtype=np.uint16);smask=np.zeros(1280,dtype=np.uint8)
+                self.lab.lib.lab_render_strip(now,y,4,stripe.ctypes.data_as(C.POINTER(C.c_uint16)),smask.ctypes.data_as(C.POINTER(C.c_uint8)))
+                np.testing.assert_array_equal(smask,mask[y*320:(y+4)*320])
+                active=smask.astype(bool)
+                np.testing.assert_array_equal(stripe[active],full[y*320:(y+4)*320][active])
+
+    def test_settings_write_failure_preserves_previous_values(self):
+        self.setting(5)
+        previous=(self.lab.data/'settings.bin').read_bytes()
+        with patch.object(Path,'replace',side_effect=OSError('injected write failure')):
+            self.setting(5)
+        self.assertEqual(self.lab.state()['settingsError'],1)
+        self.assertEqual((self.lab.data/'settings.bin').read_bytes(),previous)
+        self.setting(5)
+        self.assertEqual(self.lab.state()['settingsError'],0)
+        self.lab.reset()
+        self.assertEqual(self.lab.state()['led1Percent'],50)
+
+    def test_native_small_ui_pixels_and_physical_preview(self):
+        if not self.lab.supports_small:self.skipTest('Selected firmware has no small-screen renderer')
+        # Exercise every settings row, all menus, gallery, a fault and a busy overlay.
+        states=[]
+        def check():
+            now=self.lab.now()
+            full=np.zeros(160*128,dtype=np.uint16);mask=np.zeros(160*128,dtype=np.uint8)
+            self.lab.lib.lab_render_small(now,0,128,full.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+            for y in range(0,128,4):
+                stripe=np.zeros(640,dtype=np.uint16);smask=np.zeros(640,dtype=np.uint8)
+                self.lab.lib.lab_render_small(now,y,4,stripe.ctypes.data_as(C.POINTER(C.c_uint16)),smask.ctypes.data_as(C.POINTER(C.c_uint8)))
+                np.testing.assert_array_equal(smask,mask[y*160:(y+4)*160])
+                active=smask.astype(bool)
+                np.testing.assert_array_equal(stripe[active],full[y*160:(y+4)*160][active])
+            with Image.open(BytesIO(self.lab.frame(small=True))) as image:self.assertEqual(image.size,(160,128))
+            states.append((full.copy(),mask.copy()))
+            return full,mask
+        native,mask=check()
+        # The same white OV5640 glyph has the same full-resolution raster in both layouts.
+        large=np.zeros(76800,dtype=np.uint16);large_mask=np.zeros(76800,dtype=np.uint8)
+        self.lab.lib.lab_render(self.lab.now(),large.ctypes.data_as(C.POINTER(C.c_uint16)),large_mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+        np.testing.assert_array_equal(native.reshape(128,160)[2:18,34:82]==0xffff,
+                                      large.reshape(240,320)[6:22,54:102]==0xef7c)
+        self.key(3)
+        for row in range(7):
+            check()
+            if row<6:self.key(3)
+        self.key(1);self.key(1)
+        for row in range(4):
+            check()
+            if row<3:self.key(3)
+        self.key(4);check() # info
+        self.key(1);self.key(4);check();self.finish();self.lab.offset+=1500
+        self.key(2);check();self.key(1);self.fault('camera',True);check()
+        self.assertGreater(len(states),14)
+
+    def test_startup_screen_hidden_background_and_strip_parity(self):
+        if not self.lab.supports_small:self.skipTest('Selected firmware has no startup renderer')
+        for small,w,h in [(1,160,128),(0,320,240)]:
+            full=np.zeros(w*h,dtype=np.uint16);mask=np.zeros(w*h,dtype=np.uint8)
+            self.lab.lib.lab_render_startup(small,b'CAMERA...',0,h,full.ctypes.data_as(C.POINTER(C.c_uint16)),mask.ctypes.data_as(C.POINTER(C.c_uint8)))
+            self.assertTrue(np.all(mask==1))
+            self.assertGreater(np.count_nonzero(full==0),w*h*.9)
+            self.assertTrue(set(np.unique(full)).issubset({0,0xffff,0xffe0}))
+            for y in range(0,h,4):
+                stripe=np.zeros(w*4,dtype=np.uint16);smask=np.zeros(w*4,dtype=np.uint8)
+                self.lab.lib.lab_render_startup(small,b'CAMERA...',y,4,stripe.ctypes.data_as(C.POINTER(C.c_uint16)),smask.ctypes.data_as(C.POINTER(C.c_uint8)))
+                np.testing.assert_array_equal(stripe,full[y*w:(y+4)*w])
+                self.assertTrue(np.all(smask==1))
+
+    def test_web_gallery_pagination_and_photo_ids(self):
+        folder=self.lab.card_root/'SESSION_000001';folder.mkdir(parents=True)
+        for number in range(1,62):(folder/f'IMG_000001_{number:06}.JPG').write_bytes(b'\xff\xd8test\xff\xd9')
+        self.setting(4)
+        seen=[];cursor=''
+        for _ in range(4):
+            page=self.lab.photo_page(cursor);seen.extend(p['number'] for p in page['photos'])
+            for p in page['photos']:self.assertEqual(p['bytes'],8)
+            if not page['more']:break
+            cursor=page['next']
+        self.assertEqual(seen,list(range(61,0,-1)))
+        for bad in ['../settings.bin','SESSION_000001/../settings.bin','SESSION_000001/IMG_000002_000001.JPG','SESSION_000000/IMG_000000_000001.JPG','SESSION_000001/IMG_000001_000001.TMP','SESSION_000001\\IMG_000001_000001.JPG']:
+            self.assertFalse(self.lab.lib.lab_photo_valid(bad.encode()))
+
+    def test_http_download_original_and_readonly_companion(self):
+        service=ThreadingHTTPServer(('127.0.0.1',0),Handler);service.lab=self.lab
+        thread=threading.Thread(target=service.serve_forever,daemon=True);thread.start()
+        base=f'http://127.0.0.1:{service.server_port}'
+        try:
+            with urlopen(base+'/',timeout=2) as response:
+                html=response.read().decode();self.assertNotIn('data-key=',html);self.assertIn('照片相册',html)
+            with self.assertRaises(HTTPError) as caught:urlopen(base+'/api/photos',timeout=2)
+            self.assertEqual(caught.exception.code,503)
+            self.setting(4);self.key(4);self.finish()
+            with urlopen(base+'/api/photos',timeout=2) as response:page=json.load(response)
+            id=page['photos'][0]['id'];original=self.lab.photo_file(id).read_bytes()
+            with urlopen(base+'/api/photo?id='+id+'&download=1',timeout=2) as response:
+                self.assertIn('attachment;',response.headers['Content-Disposition']);self.assertEqual(response.read(),original)
+            with urlopen(base+'/api/preview.jpg',timeout=2) as response:
+                with Image.open(BytesIO(response.read())) as image:self.assertEqual(image.size,(320,240))
+            with self.assertRaises(HTTPError) as caught:urlopen(base+'/api/photo?id=../settings.bin',timeout=2)
+            self.assertEqual(caught.exception.code,400)
+            self.setting(4)
+            with self.assertRaises(HTTPError) as caught:urlopen(base+'/api/photos',timeout=2)
+            self.assertEqual(caught.exception.code,503)
+        finally:service.shutdown();service.server_close();thread.join()
+
+    def test_key_mapping_and_navigation(self):
+        self.assertEqual(self.key(1)["page"],1)
+        self.assertEqual(self.key(3)["selected"],1)
+        self.assertEqual(self.key(4)["page"],2)
+        self.assertEqual(self.key(1)["page"],0)
+        self.assertEqual(self.key(3)["page"],3)
+        self.assertEqual(self.key(4)["width"],640)
+        self.key(3);self.key(4)
+        self.assertEqual(self.lab.state()["quality"],10)
+        self.key(1)
+        self.assertEqual(self.key(4)["busy"],1)
+        self.assertEqual(self.finish()["number"],1)
+
+    def test_capture_jpeg_reboot_and_gallery(self):
+        self.assertFalse(self.lab.card_root.exists())
+        self.key(4);s=self.finish()
+        self.assertEqual((s["session"],s["number"]),(1,1))
+        self.key(4);self.finish()
+        self.lab.reset();self.key(4);self.finish()
+        files=sorted(self.lab.card_root.glob("SESSION_*/*.JPG"))
+        self.assertEqual(len(files),3)
+        self.assertEqual(files[-1].name,"IMG_000002_000001.JPG")
+        for path in files:
+            with Image.open(path) as image:self.assertEqual(image.size,(320,240));image.verify()
+        s=self.key(2)
+        self.assertEqual((s["page"],s["photoCount"],s["photoIndex"]),(2,3,2))
+        self.assertIsNotNone(self.lab.gallery_image)
+        self.assertEqual(self.key(2)["photoIndex"],1)
+        self.assertEqual(self.key(3)["photoIndex"],2)
+        self.key(4);self.assertEqual(self.lab.state()["page"],0)
+
+    def test_software_debounce_and_long_hold(self):
+        self.key(4,"bounce");s=self.finish()
+        self.assertEqual(s["presses"][3],1)
+        self.assertEqual(len(list(self.lab.card_root.glob("SESSION_*/*.JPG"))),1)
+        self.key(4,"hold");s=self.finish()
+        self.assertEqual(s["presses"][3],2)
+        self.assertEqual(len(list(self.lab.card_root.glob("SESSION_*/*.JPG"))),2)
+        # A short pulse below 30 ms must not create a new event.
+        now=self.lab.now()
+        self.lab.lib.lab_sample(3,1,now);self.lab.lib.lab_sample(3,0,now+20)
+        self.lab.lib.lab_sample(3,0,now+60)
+        self.assertEqual(self.lab.state()["presses"][3],2)
+
+    def test_failures_do_not_create_photos(self):
+        self.fault("no_card",True);self.assertEqual(self.key(4)["error"],1)
+        self.assertIsNone(self.lab.pending)
+        self.fault("no_card",False)
+        for kind,code in [("full",2),("write",4)]:
+            self.fault(kind,True);self.key(4);self.assertEqual(self.finish()["error"],code)
+            self.assertFalse(self.lab.card_root.exists());self.fault(kind,False)
+        self.fault("camera",True);self.assertEqual(self.key(4)["error"],3)
+        self.fault("camera",False);self.key(4);self.assertEqual(self.finish()["error"],0)
+
+    def test_r8_profile_limits_and_persistence(self):
+        self.key(4);self.finish()
+        self.lab.reset(0)
+        self.key(3);self.key(4)
+        s=self.lab.state();self.assertEqual((s["width"],s["height"]),(160,120))
+        self.key(1);self.key(4);self.finish()
+        files=sorted(self.lab.card_root.glob("SESSION_*/*.JPG"))
+        self.assertEqual(len(files),2)
+        with Image.open(files[-1]) as image:self.assertEqual(image.size,(160,120))
+
+    def test_bounded_gallery_and_invalid_names(self):
+        folder=self.lab.card_root/"SESSION_000001";folder.mkdir(parents=True)
+        for number in range(1,111):(folder/f"IMG_000001_{number:06}.JPG").write_bytes(b"\xff\xd8\xff\xd9")
+        (folder/"IMG_000001_999999.TMP").write_bytes(b"ignored")
+        (folder/"IMG_000002_999999.JPG").write_bytes(b"mismatched session")
+        self.lab.lib.lab_scan(str(self.lab.card_root).encode())
+        self.assertEqual(self.lab.lib.lab_photo_count(),96)
+        self.assertTrue(self.lab.lib.lab_photo_path(0).decode().endswith("000015.JPG"))
+        self.assertTrue(self.lab.lib.lab_photo_path(95).decode().endswith("000110.JPG"))
+
+    def test_render_all_pages(self):
+        for action in [None,1,3,3,4,1,2,1,3]:
+            if action:self.key(action)
+            png=self.lab.frame()
+            with Image.open(BytesIO(png)) as image:
+                self.assertEqual(image.size,(320,240));self.assertGreaterEqual(len(image.getcolors(100000)),4)
+
+    def test_loopback_http_contract(self):
+        service=ThreadingHTTPServer(('127.0.0.1',0),Handler);service.lab=self.lab
+        thread=threading.Thread(target=service.serve_forever,daemon=True);thread.start()
+        base=f'http://127.0.0.1:{service.server_port}'
+        try:
+            with urlopen(base+'/api/state',timeout=2) as response:
+                self.assertTrue(json.load(response)['sharedCore'])
+            if self.lab.supports_small:
+                with urlopen(base+'/frame.png?screen=st7735',timeout=2) as response:
+                    with Image.open(BytesIO(response.read())) as image:self.assertEqual(image.size,(160,128))
+            with urlopen(base+'/frame.png',timeout=2) as response:
+                self.assertEqual(response.headers['Content-Type'],'image/png')
+                self.assertTrue(response.read().startswith(b'\x89PNG'))
+            request=Request(base+'/api/command',data=b'[]',headers={'Content-Type':'application/json'})
+            with self.assertRaises(HTTPError) as caught:urlopen(request,timeout=2)
+            self.assertEqual(caught.exception.code,400)
+            request=Request(base+'/api/command',data=b'{"command":"reboot"}',headers={'Origin':'https://example.com','Content-Type':'application/json'})
+            with self.assertRaises(HTTPError) as caught:urlopen(request,timeout=2)
+            self.assertEqual(caught.exception.code,403)
+        finally:service.shutdown();service.server_close();thread.join()
+
+if __name__=="__main__":unittest.main(verbosity=2)

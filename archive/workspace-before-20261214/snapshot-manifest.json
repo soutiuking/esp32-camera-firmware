@@ -1,0 +1,507 @@
+[
+  {
+    "source": "D:\\esp32相机\\simulator\\.gitignore",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\.gitignore",
+    "sha256": "0bccc3b61409ac93a71269cccc836fd31696eb00fef1b803a44422beaa58cddb"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\build_native.py",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\build_native.py",
+    "sha256": "bd639b27f8b21205df0546c854f27728b98c2ceb2ae8d2fe88979ee647c67c76"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\lab.py",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\lab.py",
+    "sha256": "8c0dfd60767c144bca415c16831f8f6deea0e63e18c4648bad51195e8021f71c"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\launch.ps1",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\launch.ps1",
+    "sha256": "f86149cf60a46ba1c5660ae5f9f1954c26dafb93e37ce7476a7f5f277d04f190"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\native_bridge.c",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\native_bridge.c",
+    "sha256": "a68805f388f35f884a8f157fca6b9b6d32600f39061938799dc8f36731ac7d5c"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\README.md",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\README.md",
+    "sha256": "8d90cd544efe9292f414a98d116d2b51bea9880e333a66414b765cea23bbef1e"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\requirements.txt",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\requirements.txt",
+    "sha256": "c07ff256a990ca5cecef380d906f1f066aca761a5095f2c664e3fad3b40d4949"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\server.py",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\server.py",
+    "sha256": "95377af75c53369869a913a9880aa74ffdea9bd048193a421be6321068cf70a4"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\start-lab.cmd",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\start-lab.cmd",
+    "sha256": "a423dfbabf21a08f1e5dbf80ebf27094ad17824a988c59ff2ff0991bdf2e8bc3"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\start-testbench.cmd",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\start-testbench.cmd",
+    "sha256": "14ce012aaacd5092bdb0b0f3d6fc95ed979f797abacd955950fb472702ad3b2f"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\test_lab.py",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\test_lab.py",
+    "sha256": "f2edc1b2ee59e36637b1956b9ef8d6ff872c67e455dde969284b9ffd8ff0d2ba"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\web\\app.js",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\web\\app.js",
+    "sha256": "c8961711f28756cee181f0620e12feb77e392e9b6ec4650e98cb0d5b4cae1c2b"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\web\\index.html",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\web\\index.html",
+    "sha256": "31cb835d4aade593abbb44182442cab425641f66d61cb66dc05e935d48cfef1a"
+  },
+  {
+    "source": "D:\\esp32相机\\simulator\\web\\style.css",
+    "snapshot": "archive\\workspace-before-20261214\\simulator\\web\\style.css",
+    "sha256": "ae5d6e1d4b9df2c249349b1249c8d3281f7b0f44fac80d90ad1afe6a35d28b59"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\build.ps1",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\build.ps1",
+    "sha256": "de52a70bb0cf97879b1749188bd101eb347ae18953b37cc624427140b78b7fc1"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\card_core.py",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\card_core.py",
+    "sha256": "c0391c19ae24b0a558d5a03c905571d543b39a929c2086a6fee1cf375b926595"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\card_manager.py",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\card_manager.py",
+    "sha256": "d8e5a21ba9164b129e2bbd353da3bcab107f6411000e6547cf7d78469b15ccc3"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\make_demo.py",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\make_demo.py",
+    "sha256": "8d9e421ce42592a10f1cc1a130ca59602427feb229c4668c68c9184e69b7d019"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\make_power_map.py",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\make_power_map.py",
+    "sha256": "de18c42734fa97b3a772e1118034f03b670b7ee3f59d59b6c4853efc1a99bdc0"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\package_release.py",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\package_release.py",
+    "sha256": "b0ae578d32f8362297945dd22d49c7116ba3fc70360f78a5b46d3cd79bc15e25"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\requirements.txt",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\requirements.txt",
+    "sha256": "dfda9bb52c56bd1dc4043a8ab2c495bc60776420863650e6213d67184deaaf86"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\test_card_core.py",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\test_card_core.py",
+    "sha256": "ce8716ed869c61a5363ef8629aaa23973ccc8649100d4d6828cab63c6d6a0c85"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\使用说明.md",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\使用说明.md",
+    "sha256": "6e7c672fa2bd7efe7d006e9a5db44fb3068cc246bb92d1feba4814f185b9d336"
+  },
+  {
+    "source": "D:\\esp32相机\\sd-card-manager\\摄像头供电排查.md",
+    "snapshot": "archive\\workspace-before-20261214\\sd-card-manager\\摄像头供电排查.md",
+    "sha256": "c489744bb53c28d5c385030d26a4e3ad730b3af8955495d7c297818476e67a3b"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\build.ps1",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\build.ps1",
+    "sha256": "39c7ba3f4ea334f61df6cc335b4aa897068df21e5dac3895c74bba73ba27a6a4"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\build_portable.py",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\build_portable.py",
+    "sha256": "311974921b0440d4d62dde5579234616b7502a734a64a04a7101098fa7400bcd"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\esp32_flasher.py",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\esp32_flasher.py",
+    "sha256": "110d8190bf1147b92e0b1448c53d160dbce2e30bb2c0320577df75a0a86149a5"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\flasher_core.py",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\flasher_core.py",
+    "sha256": "58df44d3cecf0a0a6bdda140bb8abcac1ec09c07336b1b53a7181b6bf6005746"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\portable-readme.md",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\portable-readme.md",
+    "sha256": "cfe8dd787272f3c7089edf951cf0c81b70bac542151c8b4e18d4ce9a8f36d925"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\README.md",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\README.md",
+    "sha256": "fa86d8a20b248f3f9c7e6c4e1dfdc14495ecea05fdf71dda3892edb69d0c4e54"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\requirements.txt",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\requirements.txt",
+    "sha256": "a0a32cba504ea98de6d1d0eeaba7109c03ae20372a9a224d0d2242e48509ecaf"
+  },
+  {
+    "source": "D:\\esp32相机\\serial-flasher\\test_flasher.py",
+    "snapshot": "archive\\workspace-before-20261214\\serial-flasher\\test_flasher.py",
+    "sha256": "ecdebc9d7322f481e68c17a908c75fcd1b86e17509e6d187b4bc936078d1951d"
+  },
+  {
+    "source": "D:\\esp32相机\\camera-lab-plugin\\.mcp.json",
+    "snapshot": "archive\\workspace-before-20261214\\camera-lab-plugin\\.mcp.json",
+    "sha256": "4fe49a9d420e35d21c26d3ce6044bda46433e4de486cb1cc206ffb7775e9865b"
+  },
+  {
+    "source": "D:\\esp32相机\\camera-lab-plugin\\mcp_server.py",
+    "snapshot": "archive\\workspace-before-20261214\\camera-lab-plugin\\mcp_server.py",
+    "sha256": "4d838a6c96ed16fdbf86aec6decf88759e10224536355d75b387f34012854424"
+  },
+  {
+    "source": "D:\\esp32相机\\camera-lab-plugin\\.codex-plugin\\plugin.json",
+    "snapshot": "archive\\workspace-before-20261214\\camera-lab-plugin\\.codex-plugin\\plugin.json",
+    "sha256": "d7ef00d4e27edd281b23b5ddcbe636a0f333ce3c004644c4608c81b405aeb4eb"
+  },
+  {
+    "source": "D:\\esp32相机\\camera-lab-plugin\\skills\\esp32-camera-lab\\SKILL.md",
+    "snapshot": "archive\\workspace-before-20261214\\camera-lab-plugin\\skills\\esp32-camera-lab\\SKILL.md",
+    "sha256": "763fdd0e4e7a58acb4803560e90e272566446755ab6e640786b0cb8581cbf42a"
+  },
+  {
+    "source": "D:\\esp32相机\\camera-lab-plugin\\skills\\esp32-camera-lab\\agents\\openai.yaml",
+    "snapshot": "archive\\workspace-before-20261214\\camera-lab-plugin\\skills\\esp32-camera-lab\\agents\\openai.yaml",
+    "sha256": "ec3ee5724273811290641105f3d436473939fc2dfa0b42d1fba50851fe43b41e"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\README.md",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\README.md",
+    "sha256": "78e4fc8630df25ef57ba0f6f2069495474135a2bf78a81d83c0cf50513bd0f8b"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\.gitignore",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\.gitignore",
+    "sha256": "a3eeebfcb952efbaed68264dbe9eb2bcdbc095f4a96409440ba1693341138a84"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\CMakeLists.txt",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\CMakeLists.txt",
+    "sha256": "35fa9c3c0b849f336cf3b948d09a26c570e9a1e3adb4e349787e2f8776fce1d8"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\dependencies.lock",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\dependencies.lock",
+    "sha256": "54c7131c4c65ee9a961f0886874a9402025fb4f4627b18492fdfb3a8f74a2bfd"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\README.md",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\README.md",
+    "sha256": "a277587c382499570e161cc4d4a975525520748271af712f24c929bf6b50ac52"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\sdkconfig.defaults",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\sdkconfig.defaults",
+    "sha256": "bf9779900f5f82fbeba7b95322d2aa1cba08a7e61c42f33351e333530367a32b"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\sdkconfig.defaults.n16r2_psram",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\sdkconfig.defaults.n16r2_psram",
+    "sha256": "9fb9ad4c2dcaea877eea603495d8aa1142035a370f888a0673cc0ab45d521f2a"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\sdkconfig.defaults.n16r8_dram",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\sdkconfig.defaults.n16r8_dram",
+    "sha256": "921a83ec6301973f28d2cdd3c27b2e7b9a56db5cb3c78b7dabc2ef37bbeef557"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\VALIDATION.md",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\VALIDATION.md",
+    "sha256": "722eda4c4cfdf9cc9712fb3239731ed22aafcf3e04424ec808ba7b2852a1cbb1"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\app_main.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\app_main.c",
+    "sha256": "f3b64fb968868999d9c19ad10c2c01af7801c1bdae736b665982d91d1fd68b6f"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\board.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\board.c",
+    "sha256": "33a299b8d86956e758e9a4503bd1a7e120322f08e93d656cedbfad1224ade617"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\board.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\board.h",
+    "sha256": "b92044ce6429b757952cb4b5ef133219747e2308e95e8752170f8b670b9efcb2"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\camera_service.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\camera_service.c",
+    "sha256": "7e5c6a8b9edb6c9e0cfa656728045842cb5fc4e7ee16198a326d9120edbb6e46"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\camera_service.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\camera_service.h",
+    "sha256": "78177bde48555b1eba08a88eea0935062c107a2bd1e83b1dda98af7f0f25201f"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\CMakeLists.txt",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\CMakeLists.txt",
+    "sha256": "59d5b65b38e0e53e34b87958d676c096e229e8c7be67a8f8bb3309eca84205a4"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\display.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\display.c",
+    "sha256": "57ae88a146bd713797ec926f3eccf16c395cb4c0dcf8a08769eacacff811c2cd"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\display.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\display.h",
+    "sha256": "db665b33cd5b4fb4e0fa3a97add38df3b259d0447e523ee185ee6d0abec96298"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\idf_component.yml",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\idf_component.yml",
+    "sha256": "cc4c3642d306817b440fc10ae860a598b586931439a87829efbc263d272f4944"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\jpeg_preview.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\jpeg_preview.c",
+    "sha256": "1d081b1e66771d3d65ba0c7cbd0120f0b0f9b4ed8b84ba102b1e868b4c922544"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\jpeg_preview.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\jpeg_preview.h",
+    "sha256": "793555dbeb330cdad69d755d053a35833c78368b8986fd124937c456ff9fb7bb"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\photo_access.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\photo_access.c",
+    "sha256": "5e417a5bc96afd563ca48908798511b659babcc970b8b31aab6a87e1bde18a6b"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\photo_access.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\photo_access.h",
+    "sha256": "ccf8f7608019edf1fbd572981ada526bbfa8a78b58f27e37daf77238d01c7840"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\photo_gallery.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\photo_gallery.c",
+    "sha256": "f7bf10fecfd710562ade97df7415f98737381f77a49c043ba08326dbb7e6774f"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\photo_gallery.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\photo_gallery.h",
+    "sha256": "b99ffe313195f50d91c7f90ddb00ed522a9d104bd66eb4b25b4ed724845d8417"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\photo_store.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\photo_store.c",
+    "sha256": "8201444b8ed71e99f1bd8c96f782d20c35cbbc09f6606980eeda6cbc96015b05"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\photo_store.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\photo_store.h",
+    "sha256": "aad667b17f17067c3500e1cd2c0f3db0701ff44f9ad011b0ac8d1c3cfd493d3f"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\sd_card.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\sd_card.c",
+    "sha256": "dc49ab14a00328ea3e9b2e5ac1eb224a981edb66319ae9e8efe7d629d69380f7"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\sd_card.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\sd_card.h",
+    "sha256": "93337e1fc79724eb7509b3fbc7af55d04607c15cdfbc7b28e4db655955c17b16"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\settings_store.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\settings_store.c",
+    "sha256": "d626c2988dc42de17087cc03b00298d357ce833ba0011a55b289e116b9439305"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\settings_store.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\settings_store.h",
+    "sha256": "aba40d31734b88856cd5a9b7ea507513c42cc33687991629a687b0218c350b58"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_display.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_display.c",
+    "sha256": "6b4de28ec0ad849c2fae6cbfed44a482c314bf10b98b63eff6ec797341141de6"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_display.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_display.h",
+    "sha256": "c82f668e7cbc631438eb3a57eba7d4ec2a79ea921847443faf4f9c336dd8cdc3"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_font_data.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_font_data.h",
+    "sha256": "68d969b36ace9f8caa6f74f2b9aae4c6f3018fc675838e25a68774b4993c15ac"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_model.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_model.c",
+    "sha256": "bf5c6325496f44ee2b551e971dd1e0127a4c67fbb8943764d737f5756838827d"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_model.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_model.h",
+    "sha256": "fa40ba9b0bdac15269ba3b30de00b57783a27a3b19f4ed0819aed78c657fc307"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_pixels.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_pixels.c",
+    "sha256": "4516a103a4b42c4300e0cf9b459b7f38f5c5f3e545b64d5ac6294f817f584576"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_pixels.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_pixels.h",
+    "sha256": "90a2bef8ed8619cb53041017149bea40e26bc1fca0ab6bc9075499882bb27341"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_render.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_render.c",
+    "sha256": "2aef2774a28fa2a7fc90199c90bf093e3abdb0716e8bb0c1d2a39d5fe3cbb6bd"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\ui_render.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\ui_render.h",
+    "sha256": "4ca413ec308656d4b38158d568153eb5b7c6bccc7ed1ce67159d3173210d9885"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\web_service.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\web_service.c",
+    "sha256": "bcec07e44a033e135312188f0fe96f491b37c01fe2e157ed33eafcd108fbaf8b"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\web_service.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\web_service.h",
+    "sha256": "2b6bcf951d16e069d092a1715d3de16069f1a874f826843353621f12dd6510f2"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\web\\app.js",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\web\\app.js",
+    "sha256": "c7031aeebc0efa22ec98beb67168d1e626756c4610116672447e6f6531a804aa"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\web\\index.html",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\web\\index.html",
+    "sha256": "a6c641d2ba0c9e6d73f9e86ac22e7270a1dc6c94ab1728b9c2448c473dee81fb"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\main\\web\\style.css",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\main\\web\\style.css",
+    "sha256": "941ae6161ea4772905be4f0bbe9cb84aabf651c16956e89fa18382cd6e0b2135"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tests\\run_host_tests.py",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tests\\run_host_tests.py",
+    "sha256": "bf4b7553566ca58bb6178708b3bd6e0049a8e37ab56826979eb698f07a3badd7"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tests\\run_preview_tests.py",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tests\\run_preview_tests.py",
+    "sha256": "ce49d76bf6742c6267401fe4d946e2cd958a9954230616391bec9c90677dff8e"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tests\\test_jpeg_preview.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tests\\test_jpeg_preview.c",
+    "sha256": "1b820978419bc402e85da46c50bad59d8a6ae3c8ecd3f56c2212a4b77e115db0"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tests\\test_photo_store.c",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tests\\test_photo_store.c",
+    "sha256": "c64d04980d87cc046b0265d6c84509692b7420e52c58c18d64790069b4a121d2"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tests\\lcc_compat\\dirent.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tests\\lcc_compat\\dirent.h",
+    "sha256": "e8db0c686ca36ba3e406ed5eda53ba0241f2914b33c71023c098dfc000d718a9"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tests\\lcc_compat\\unistd.h",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tests\\lcc_compat\\unistd.h",
+    "sha256": "15fd1322ec6e22b0a4dbfd369d9d49839249c20e8f433e516174e645a6e5ddc1"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tools\\build.ps1",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tools\\build.ps1",
+    "sha256": "2d1b72cb104f629d2a965f37e27e6c34472911b4b4e96c6795b112313c565360"
+  },
+  {
+    "source": "D:\\esp32相机\\archive\\firmware-combined-20261128\\tools\\generate_ui_font.py",
+    "snapshot": "archive\\workspace-before-20261214\\archive\\firmware-combined-20261128\\tools\\generate_ui_font.py",
+    "sha256": "d34534e1694f804dc9a6f5ffe4f6ec8ca2a4fb519ba2fc8bafc4b3c0b5a4ddf1"
+  },
+  {
+    "source": "D:\\esp32相机\\research\\R8_PIN_REUSE.md",
+    "snapshot": "archive\\workspace-before-20261214\\research\\R8_PIN_REUSE.md",
+    "sha256": "f3bb42a3057f12a89b0aff52da69119d803f7e8439e7b879c7ba62966dc7698e"
+  },
+  {
+    "source": "D:\\esp32相机\\README.md",
+    "snapshot": "archive\\workspace-before-20261214\\root\\README.md",
+    "sha256": "10ea1877d395d6f409175c052c66a26d68e8582cc247fc7557dfe7890b7f54c8"
+  },
+  {
+    "source": "D:\\esp32相机\\VSCode编译说明.md",
+    "snapshot": "archive\\workspace-before-20261214\\root\\VSCode编译说明.md",
+    "sha256": "77872940ac5144f5d8cd8f424396fb497bf32a0f1dd74aac3ae581a3d0d7c7a7"
+  },
+  {
+    "source": "D:\\esp32相机\\打开R2工程.code-workspace",
+    "snapshot": "archive\\workspace-before-20261214\\root\\打开R2工程.code-workspace",
+    "sha256": "2f88766d867c7fa99da6a2f40df486f3a488fc178bf009ee5a7ef1d448199436"
+  },
+  {
+    "source": "D:\\esp32相机\\打开R8工程.code-workspace",
+    "snapshot": "archive\\workspace-before-20261214\\root\\打开R8工程.code-workspace",
+    "sha256": "6edb9b2cf4a2ee35191f7a5ba898f3541b22d3de68f55228f8c89af3ca7f1e89"
+  },
+  {
+    "source": "D:\\esp32相机\\open-r2-vscode.cmd",
+    "snapshot": "archive\\workspace-before-20261214\\root\\open-r2-vscode.cmd",
+    "sha256": "1b2d4d4fc9a1cabb05e72dc6906eac97abd91a80b48836b8d4e34576a7caaebd"
+  },
+  {
+    "source": "D:\\esp32相机\\open-r8-vscode.cmd",
+    "snapshot": "archive\\workspace-before-20261214\\root\\open-r8-vscode.cmd",
+    "sha256": "69a4e0b7dab55899c897404ba03f0894477f9d5c4870726064ad250f1d2d8ecf"
+  },
+  {
+    "source": "D:\\esp32相机\\esp32相机.epro",
+    "snapshot": "hardware\\design\\esp32相机.epro",
+    "sha256": "ac37e29fb55c049f629b3139284ee260cfcff3e6a7c72ae25fdb8fd824917a74"
+  },
+  {
+    "source": "D:\\esp32相机\\BOM_Board1_PCB1_2026-11-18.xlsx",
+    "snapshot": "hardware\\design\\BOM_Board1_PCB1_2026-11-18.xlsx",
+    "sha256": "96ac0f72cd02176b9d20ea472bb0d56f4cda6612a8cce61e3d4e9a4f607be89f"
+  },
+  {
+    "source": "D:\\esp32相机\\复盘.docx",
+    "snapshot": "hardware\\notes\\复盘.docx",
+    "sha256": "93d882ee1b5b1fc33b63325512dd4d2f1476518446b3b8f21912dfe425b84074"
+  },
+  {
+    "source": "D:\\esp32相机\\引脚核对与待确认方案.md",
+    "snapshot": "hardware\\notes\\引脚核对与待确认方案.md",
+    "sha256": "016b886ae5cfa976cc4da3d1b126d85f0d6fe751ab4bda55c72b902e1b6719cc"
+  },
+  {
+    "source": "D:\\esp32相机\\20250415122445894429696.pdf",
+    "snapshot": "hardware\\reference\\20250415122445894429696.pdf",
+    "sha256": "400e469d33e4339a49b96b386213f8aa087fe152ef79a9e2b89f79fbe6fdf3e0"
+  }
+]
