@@ -3,7 +3,8 @@ param(
     [string]$Profile = 'n16r8_psram',
     [ValidateSet('build', 'menuconfig', 'flash', 'monitor', 'size')]
     [string]$Action = 'build',
-    [string]$Port = ''
+    [string]$Port = '',
+    [switch]$KeyTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,15 +73,17 @@ if ($projectPath -match '[^\x00-\x7F]') {
     }
 }
 
-$buildDir = Join-Path $buildProject "build\$Profile"
+$buildName = if ($KeyTest) { "${Profile}_key_test" } else { $Profile }
+$buildDir = Join-Path $buildProject "build\$buildName"
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 $configFile = Join-Path $buildDir 'sdkconfig'
-$outputDir = Join-Path $projectPath "build\$Profile"
+$outputDir = Join-Path $projectPath "build\$buildName"
 $savedConfig = Join-Path $outputDir 'sdkconfig'
 if ($buildProject -ne $projectPath -and (Test-Path -LiteralPath $savedConfig)) {
     Copy-Item -LiteralPath $savedConfig -Destination $configFile -Force
 }
 $defaults = "sdkconfig.defaults;sdkconfig.defaults.$Profile"
+if ($KeyTest) { $defaults += ';sdkconfig.defaults.key_test' }
 $cmakeConfigFile = $configFile.Replace('\', '/')
 $idfArguments = @('-C', $buildProject, '-B', $buildDir,
     '-D', 'IDF_TARGET=esp32s3', '-D', "SDKCONFIG=$cmakeConfigFile",

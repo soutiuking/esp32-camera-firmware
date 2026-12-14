@@ -50,7 +50,7 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
 {
     (void)now;
     bool backdrop=(ui->page==UI_LIVE && ui->camera) ||
-        (ui->page==UI_GALLERY && ui->card && ui->photo_count>0 && ui->error!=UI_ERR_READ);
+        (ui->page==UI_GALLERY && !ui->loading && ui->card && ui->photo_count>0 && ui->error!=UI_ERR_READ);
     if (!backdrop) { box(p,0,0,160,128,BG); }
     box(p,0,0,160,20,BG);
     const char *page=ui->page==UI_LIVE?"取景":ui->page==UI_GALLERY?"相册":
@@ -109,14 +109,17 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
         footer(p,"返回","上移","下移","切换");
         if (ui->settings_error) { box(p,2,90,156,20,ERROR);text(p,8,92,"设置保存失败",BG); }
     } else if (ui->page==UI_GALLERY) {
-        if (ui->card && ui->photo_count>0) {
+        if (ui->loading) {
+            text(p,10,44,"正在读取相册",TEXT);
+        } else if (ui->card && ui->photo_count>0) {
             box(p,0,76,160,36,BG);
             snprintf(value,sizeof(value),"S%06lu/%06lu",(unsigned long)ui->photo.session,(unsigned long)ui->photo.number);
             text(p,2,77,value,TEXT);
             snprintf(value,sizeof(value),"%dx%d",ui->photo.width,ui->photo.height);text(p,2,95,value,MUTED);
             snprintf(value,sizeof(value),"%d/%d",ui->photo_index+1,ui->photo_count);text(p,158-text_width(value),95,value,ACCENT);
         } else { text(p,10,44,ui->card?"还没有照片":"请插入存储卡",TEXT); }
-        footer(p,"返回","上张","下张",ui->card && ui->photo_count>0?"删除":"取景");
+        if (ui->loading) { footer(p,"返回","","","取景"); }
+        else { footer(p,"返回","上张","下张",ui->card && ui->photo_count>0?"删除":"取景"); }
     } else {
         text(p,4,24,"ST7735 160x128",TEXT);
         text(p,4,44,ui->wifi_active?"S3-CAMERA":"WiFi已关闭",ACCENT);
@@ -124,12 +127,12 @@ void ui_render_small(const ui_model_t *ui,const ui_painter_t *p,uint32_t now)
         text(p,4,84,ui->wifi_active?"192.168.4.1":"K4返回取景",MUTED);
         footer(p,"返回","","","取景");
     }
-    if(ui->page==UI_GALLERY && ui->selected==1 && !ui->busy) {
+    if(ui->page==UI_GALLERY && ui->selected==1 && !ui->busy && !ui->loading) {
         box(p,2,32,156,70,BG);
         text(p,8,36,"删除当前照片？",ERROR);
         text(p,8,58,"K4确认 K1取消",TEXT);
         text(p,8,80,"删除无法恢复",MUTED);
-    } else if (ui->busy || ui->notice || ui->error) {
+    } else if (!ui->loading && (ui->busy || ui->notice || ui->error)) {
         uint16_t c=ui->error?ERROR:ACCENT;
         box(p,2,48,156,30,BG);box(p,2,48,3,30,c);
         const char *message=ui->busy?(ui->page==UI_GALLERY?"正在删除":"正在保存"):ui->error?error_text(ui->error):ui->notice==3?"照片已删除":"照片已保存";

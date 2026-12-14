@@ -85,6 +85,8 @@ static void reset_store(photo_store_t *store, const char *test_name)
     assert(photo_store_init(store, path) == 0);
 }
 
+#include "../main/photo_thumbnail_format.h"
+
 int main(int argc, char **argv)
 {
     assert(argc == 2 && strlen(argv[1]) < sizeof(s_root) - 32);
@@ -191,5 +193,16 @@ int main(int argc, char **argv)
     s_write_failure=0;
     assert(store.next_photo==5);
     puts("PASS: EXIF capture angles, unchanged JPEG scan bytes, short writes/EINTR and failure rollback");
+    assert(photo_store_save_oriented(&store,s_jpeg,sizeof(s_jpeg),3,&saved)==0);
+    uint8_t thumb[64];
+    for(size_t i=0;i<sizeof(thumb);++i)thumb[i]=(uint8_t)i;
+    thumb[0]=0xff;thumb[1]=0xd8;thumb[sizeof(thumb)-2]=0xff;thumb[sizeof(thumb)-1]=0xd9;
+    char thumb_path[PHOTO_PATH_MAX];
+    assert(photo_thumbnail_path(saved.path,thumb_path,sizeof(thumb_path)));
+    assert(photo_store_save_thumbnail(saved.path,thumb,sizeof(thumb))==0);
+    expect_bytes(thumb_path,thumb,sizeof(thumb));
+    assert(photo_store_save_thumbnail(saved.path,thumb,sizeof(thumb))==EEXIST);
+    assert(photo_store_save_thumbnail(saved.path,s_jpeg,sizeof(s_jpeg))==EINVAL);
+    puts("PASS: deterministic THM sidecar, original untouched, duplicate rejection and size bound");
     return 0;
 }

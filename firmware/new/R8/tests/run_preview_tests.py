@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix='camera-preview-') as directory:
     shutil.copy2(root/'main/fixed_preview.h',work/'fixed_preview.h')
     shutil.copy2(root/'tests/test_jpeg_preview.c',work/'test.c')
     headers={
-        'jpeg_preview.h': '#include <stddef.h>\n#include <stdint.h>\ntypedef int esp_err_t;\n#define ESP_OK 0\n#define ESP_FAIL -1\n#define ESP_ERR_INVALID_SIZE 1\n#define ESP_ERR_NO_MEM 2\n#define ESP_ERR_INVALID_ARG 3\n',
+        'jpeg_preview.h': '#include <stddef.h>\n#include <stdint.h>\ntypedef int esp_err_t;\n#define ESP_OK 0\n#define ESP_FAIL -1\n#define ESP_ERR_INVALID_SIZE 1\n#define ESP_ERR_NO_MEM 2\n#define ESP_ERR_INVALID_ARG 3\n#define ESP_ERR_INVALID_STATE 4\n',
         'board.h': '#define BOARD_LCD_WIDTH 320\n#define BOARD_LCD_HEIGHT 240\n',
         'display.h': '#include <stdbool.h>\nuint8_t *display_frame_buffer(size_t *);\nesp_err_t display_draw(int,int,int,int,const void *);\nesp_err_t display_draw_native(int,int,int,int,const void *);\nesp_err_t display_frame_begin(void);\nesp_err_t display_frame_end(bool);\nesp_err_t display_frame_transform_image(unsigned,int,int,int,int);\n',
         'sdkconfig.h': '#define CONFIG_CAMERA_LCD_ST7735 1\n',

@@ -46,6 +46,15 @@ int ui_key(ui_model_t *ui, int key, uint32_t now)
 {
     ui_tick(ui, now);
     if (key < UI_KEY1 || key > UI_KEY4 || ui->busy) { return UI_ACT_NONE; }
+    // An album scan/first-image wait keeps K1 available to return to live view,
+    // but does not queue stale gallery navigation behind the storage job.
+    if (ui->loading && ui->page == UI_GALLERY) {
+        if (key == UI_KEY1) {
+            ui->page = UI_LIVE; ui->loading = 0;
+            ui->error = ui->camera ? UI_ERR_NONE : UI_ERR_CAMERA;
+        }
+        return UI_ACT_NONE;
+    }
     ui->notice = 0;
     if(ui->page==UI_GALLERY && ui->selected==1) {
         if(key==UI_KEY4 && ui->card && ui->photo_count>0) {
@@ -160,13 +169,13 @@ int ui_status_json(const ui_model_t *ui, uint32_t now, char *output, unsigned ca
     ui_leds(ui, now, &led1, &led2); ui_photo_size(ui, &width, &height);
     return snprintf(output, capacity,
         "{\"page\":%d,\"selected\":%d,\"profile\":%d,\"sensor\":%d,"
-        "\"card\":%d,\"camera\":%d,\"busy\":%d,\"error\":%d,\"notice\":%d,"
+        "\"card\":%d,\"camera\":%d,\"busy\":%d,\"loading\":%d,\"error\":%d,\"notice\":%d,"
         "\"width\":%d,\"height\":%d,\"quality\":%d,\"grid\":%d,\"review\":%d,"
         "\"photoIndex\":%d,\"photoCount\":%d,\"photoSession\":%lu,\"photoNumber\":%lu,\"session\":%lu,\"number\":%lu,"
         "\"led1\":%d,\"led2\":%d,\"led1Percent\":%d,\"led2Percent\":%d,"
         "\"wifi\":%d,\"wifiActive\":%d,\"wifiError\":%d,\"settingsError\":%d,"
         "\"fps\":%d.%d,\"previewWidth\":%d,\"previewHeight\":%d,\"previewQuality\":%d,\"rotation\":270,\"rotationFixed\":true,\"showOsd\":%d,\"settingsCount\":%d}",
-        ui->page,ui->selected,ui->profile,ui->sensor,ui->card,ui->camera,ui->busy,ui->error,ui->notice,
+        ui->page,ui->selected,ui->profile,ui->sensor,ui->card,ui->camera,ui->busy,ui->loading,ui->error,ui->notice,
         width,height,ui_jpeg_quality(ui),ui->grid,ui->review,ui->photo_index,ui->photo_count,
         (unsigned long)ui->photo.session,(unsigned long)ui->photo.number,
         (unsigned long)ui->session,(unsigned long)ui->number,led1,led2,ui->led1_percent,ui->led2_percent,
@@ -212,6 +221,11 @@ void ui_button_init(ui_button_t *button, int down, uint32_t now)
     button->changed_at = now;
 }
 
+// A press edge only needs to survive two 5 ms samples, while a release must be
+// stable for 30 ms. This catches short tactile taps (common on K2) without
+// allowing contact chatter to fire a second event before the button is released.
+enum { BUTTON_PRESS_DEBOUNCE_MS = 5, BUTTON_RELEASE_DEBOUNCE_MS = 30 };
+
 bool ui_button_sample(ui_button_t *button, int down, uint32_t now)
 {
     down = !!down;
@@ -219,7 +233,9 @@ bool ui_button_sample(ui_button_t *button, int down, uint32_t now)
         button->candidate = down;
         button->changed_at = now;
     }
-    if (button->candidate != button->stable && (uint32_t)(now - button->changed_at) >= 30) {
+    unsigned threshold = button->candidate ? BUTTON_PRESS_DEBOUNCE_MS : BUTTON_RELEASE_DEBOUNCE_MS;
+    if (button->candidate != button->stable &&
+        (uint32_t)(now - button->changed_at) >= threshold) {
         button->stable = button->candidate;
         return button->stable != 0;
     }

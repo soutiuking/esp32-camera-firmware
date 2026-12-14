@@ -20,6 +20,7 @@ typedef struct {
     uint32_t session, number, notice_until;
     ui_photo_t photo;
     int show_osd;
+    int loading;
 } ui_model_t;
 
 void ui_init(ui_model_t *ui, int profile);

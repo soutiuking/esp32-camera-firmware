@@ -29,7 +29,7 @@ typedef int esp_err_t;
 #define BOARD_SD_CMD 38
 #define BOARD_SD_CLK 39
 #define BOARD_SD_D0 40
-#define CONFIG_CAMERA_SD_CLOCK_KHZ 5000
+#define CONFIG_CAMERA_SD_CLOCK_KHZ 20000
 #define CONFIG_CAMERA_SD_TEST_ONLY 1
 #define SDMMC_HOST_FLAG_8BIT 4
 #define SDMMC_HOST_FLAG_4BIT 2
@@ -96,6 +96,7 @@ FRESULT f_mount(FATFS *,const char *,int);
 int photo_store_init(photo_store_t *,const char *);
 int photo_store_save(photo_store_t *,const unsigned char *,size_t,photo_saved_t *);
 int photo_store_save_oriented(photo_store_t *,const unsigned char *,size_t,unsigned,photo_saved_t *);
+int photo_store_save_thumbnail(const char *,const unsigned char *,size_t);
 #endif
 '''
     headers = ['dirent.h','sd_card.h','board.h','sdkconfig.h','driver/gpio.h','driver/sdmmc_host.h',
@@ -186,6 +187,7 @@ struct dirent *readdir(DIR *root) {
 int photo_store_init(photo_store_t *store,const char *root) { assert(fat);return 0; }
 int photo_store_save(photo_store_t *s,const unsigned char *p,size_t n,photo_saved_t *out) { ++save_calls;return 0; }
 int photo_store_save_oriented(photo_store_t *s,const unsigned char *p,size_t n,unsigned turns,photo_saved_t *out) { return photo_store_save(s,p,n,out); }
+int photo_store_save_thumbnail(const char *path,const unsigned char *p,size_t n) { assert(path && p && n); return 0; }
 static void reset(int mode) {
     s_mounted=false;s_probing=false;
     elapsed=host_calls=card_calls=deinit_calls=vfs=disk=fat=save_calls=0;
@@ -217,16 +219,16 @@ int main(void) {
     reset(8);assert(sd_card_mount()==ESP_FAIL && !s_mounted && deinit_calls==1 && !vfs && !disk);
     reset(1);assert(sd_card_save(NULL,0,NULL)==ENODEV);
     assert(sd_card_mount()==ESP_ERR_TIMEOUT);
-    assert(host_calls==2 && card_calls==2 && deinit_calls==2 && !s_mounted);
-    assert(rates[0]==5000 && rates[1]==400 && elapsed>=420);
+    assert(host_calls==3 && card_calls==3 && deinit_calls==3 && !s_mounted);
+    assert(rates[0]==20000 && rates[1]==4000 && rates[2]==400 && elapsed>=700);
     reset(3);assert(sd_card_mount()==ESP_FAIL);
     assert(host_calls==1 && deinit_calls==1 && !vfs && !disk && !fat);
     reset(4);assert(sd_card_mount()==ESP_FAIL);
     assert(host_calls==1 && deinit_calls==1 && !disk);
     reset(5);assert(sd_card_mount()==ESP_ERR_TIMEOUT);
-    assert(host_calls==2 && card_calls==0 && deinit_calls==2);
+    assert(host_calls==3 && card_calls==0 && deinit_calls==3);
     assert(!save_calls && !s_mounted && !s_probing);
-    puts("PASS: card/slot timeout retries at 400 kHz with host reset; FAT/VFS failures clean up; no formatting or writes");
+    puts("PASS: card/slot timeout falls back 20 MHz -> 4 MHz -> 400 kHz with host reset; FAT/VFS failures clean up; no formatting or writes");
     return 0;
 }
 ''')

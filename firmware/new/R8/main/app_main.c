@@ -1,4 +1,6 @@
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "sdkconfig.h"
 #include "board.h"
@@ -7,7 +9,10 @@
 #include "jpeg_preview.h"
 #include "fixed_preview.h"
 #include "photo_gallery.h"
+#include "photo_thumb_cache.h"
+#include "photo_thumbnail.h"
 #include "sd_card.h"
+#include "storage_worker.h"
 #include "ui_model.h"
 #include "ui_display.h"
 #include "settings_store.h"
@@ -28,8 +33,19 @@ static SemaphoreHandle_t s_camera_lock, s_lcd_lock;
 static ui_model_t s_ui;
 static SemaphoreHandle_t s_storage;
 static volatile bool s_preview_paused;
+static volatile uint32_t s_review_hold_until;
 static bool s_settings_pending;
 static uint32_t s_settings_changed;
+static QueueHandle_t s_storage_events;
+static uint8_t *s_thumbnail_pool;
+static bool s_gallery_valid;
+static bool s_scan_pending,s_load_pending;
+static uint32_t s_scan_seq,s_load_seq;
+static uint32_t s_load_session,s_load_number;
+static bool s_display_valid;
+static uint32_t s_display_session,s_display_number;
+static bool s_gallery_frame_ui_valid;
+static ui_model_t s_gallery_frame_ui;
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static int sensor_max_photo_resolution(int pid)
 { return pid == OV2640_PID ? 3 : 4; }
@@ -40,9 +56,12 @@ static void buttons_and_leds(void *arg)
     const int pins[] = {BOARD_KEY1, BOARD_KEY2, BOARD_KEY3, BOARD_KEY4};
     ui_button_t buttons[4];
     int levels[4];
+    bool held_warning[4]={0};
+    uint32_t held_since[4];
     for (int i = 0; i < 4; ++i) {
         levels[i] = gpio_get_level(pins[i]);
         ui_button_init(buttons + i, !levels[i], now_ms());
+        held_since[i]=now_ms();
         ESP_LOGI(TAG, "K%d GPIO%d initial=%d (released=1, pressed=0)", i + 1, pins[i], levels[i]);
     }
     for (;;) {
@@ -52,7 +71,12 @@ static void buttons_and_leds(void *arg)
             int level = gpio_get_level(pins[i]);
             if (level != levels[i]) {
                 levels[i] = level;
+                held_since[i]=now;held_warning[i]=false;
                 ESP_LOGI(TAG, "K%d GPIO%d raw=%d", i + 1, pins[i], level);
+            }
+            if(!level && !held_warning[i] && (uint32_t)(now-held_since[i])>=5000) {
+                held_warning[i]=true;
+                ESP_LOGW(TAG,"K%d GPIO%d LOW for 5s: held key or switch/wiring fault; release to check",i+1,pins[i]);
             }
             if (ui_button_sample(buttons + i, !level, now)) {
                 xSemaphoreTake(s_ui_lock, portMAX_DELAY);
@@ -77,10 +101,17 @@ static void draw_ui(void)
     return;
 #else
     ui_model_t snapshot;
+    xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     ui_tick(&s_ui, now_ms()); snapshot = s_ui;
     xSemaphoreGive(s_ui_lock);
-    xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
+    // Keep the completed photo and its labels together while another loads.
+    // A successful photo transaction already included this exact UI.
+    if(snapshot.page==UI_GALLERY && s_gallery_frame_ui_valid &&
+       (s_load_pending || !memcmp(&snapshot,&s_gallery_frame_ui,sizeof(snapshot)))) {
+        xSemaphoreGive(s_lcd_lock);return;
+    }
+    if(snapshot.page!=UI_GALLERY)s_gallery_frame_ui_valid=false;
     esp_err_t error = display_frame_begin();
     if (error==ESP_OK) {
         error=ui_display_draw(&snapshot,now_ms());
@@ -92,120 +123,423 @@ static void draw_ui(void)
 #endif
 }
 
-static void load_photo(void)
+static void cancel_gallery_background(void)
 {
-    const gallery_item_t *item = photo_gallery_item(s_ui.photo_index);
-    if (!item) { return; }
-    unsigned width = 0, height = 0;
-#if CONFIG_CAMERA_HEADLESS_UI
-    esp_err_t error = ESP_OK;
-#else
-    xSemaphoreTake(s_storage,portMAX_DELAY);
-    xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
-    esp_err_t error = jpeg_preview_file(item->path,&width,&height);
-    xSemaphoreGive(s_lcd_lock);
-    xSemaphoreGive(s_storage);
-#endif
-    xSemaphoreTake(s_ui_lock, portMAX_DELAY);
-    s_ui.photo = item->info;
-    s_ui.photo.width = width; s_ui.photo.height = height;
-    s_ui.error = error == ESP_OK ? UI_ERR_NONE : UI_ERR_READ;
-    xSemaphoreGive(s_ui_lock);
+    ++s_scan_seq;++s_load_seq;
+    s_scan_pending=false;s_load_pending=false;
+    s_gallery_valid=false;s_display_valid=false;
+    storage_worker_cancel();
 }
 
-static void gallery(void)
+static esp_err_t show_gallery_photo(const gallery_item_t *item,const uint8_t *jpeg,size_t size,
+                                    uint16_t width,uint16_t height)
 {
-    xSemaphoreTake(s_storage,portMAX_DELAY);
-    esp_err_t mount = sd_card_mount();
-    int error = mount == ESP_OK ? photo_gallery_scan("/sdcard/DCIM") : ENODEV;
-    xSemaphoreGive(s_storage);
-    xSemaphoreTake(s_ui_lock, portMAX_DELAY);
-    s_ui.card = mount == ESP_OK;
-    s_ui.photo_count = error ? 0 : photo_gallery_count();
-    s_ui.photo_index = s_ui.photo_count ? s_ui.photo_count - 1 : 0;
-    s_ui.error = mount != ESP_OK ? UI_ERR_NO_CARD : error ? UI_ERR_READ : UI_ERR_NONE;
+    unsigned decoded_width=0,decoded_height=0;
+    ui_model_t composed;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);composed=s_ui;xSemaphoreGive(s_ui_lock);
+    if(composed.page!=UI_GALLERY)return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
+    esp_err_t error=display_frame_begin();
+    if(error==ESP_OK) {
+        error=jpeg_preview_memory_draw(jpeg,size,&decoded_width,&decoded_height);
+        if(error==ESP_OK) {
+            composed.photo=item->info;
+            composed.photo.width=width?width:(uint16_t)decoded_width;
+            composed.photo.height=height?height:(uint16_t)decoded_height;
+            composed.error=UI_ERR_NONE;composed.loading=0;composed.card=1;
+            error=ui_display_draw(&composed,now_ms());
+        }
+        esp_err_t present_error=display_frame_end(error==ESP_OK);
+        if(error==ESP_OK)error=present_error;
+    }
+    bool shown=false;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+    if(s_ui.page==UI_GALLERY) {
+        if(error==ESP_OK) {
+            s_ui.photo=composed.photo;
+            s_ui.error=UI_ERR_NONE;
+            s_ui.loading=0;
+            s_ui.card=1;
+            shown=true;
+        } else {
+            s_ui.error=UI_ERR_READ;
+            s_ui.loading=0;
+        }
+    }
     xSemaphoreGive(s_ui_lock);
-    if (!error && s_ui.photo_count) { load_photo(); }
+    if(shown) {
+        s_display_session=item->info.session;
+        s_display_number=item->info.number;
+        s_display_valid=true;
+        s_gallery_frame_ui=composed;s_gallery_frame_ui_valid=true;
+    } else {
+        s_display_valid=false;
+    }
+    xSemaphoreGive(s_lcd_lock);
+    return error;
+}
+
+static bool request_scan(void)
+{
+    if(s_scan_pending)return true;
+    storage_job_t job={.type=STORAGE_JOB_SCAN,.seq=++s_scan_seq};
+    s_gallery_valid=false;
+    s_scan_pending=true;
+    if(storage_worker_submit(&job)!=ESP_OK) {
+        s_scan_pending=false;++s_scan_seq;
+        ESP_LOGE(TAG,"Gallery scan could not be queued");
+        return false;
+    }
+    return true;
+}
+
+static bool request_photo_load(const gallery_item_t *item,bool allow_original)
+{
+    if(!item || s_load_pending)return false;
+    storage_job_t job={.type=STORAGE_JOB_LOAD,.seq=++s_load_seq,
+                       .session=item->info.session,.number=item->info.number,
+                       .allow_original=allow_original};
+    snprintf(job.path,sizeof(job.path),"%s",item->path);
+    s_load_session=item->info.session;s_load_number=item->info.number;
+    s_load_pending=true;
+    if(storage_worker_submit(&job)!=ESP_OK) {
+        s_load_pending=false;++s_load_seq;
+        ESP_LOGE(TAG,"Photo load could not be queued");
+        return false;
+    }
+    return true;
+}
+
+static bool request_photo_display(void)
+{
+    ui_model_t view;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);view=s_ui;xSemaphoreGive(s_ui_lock);
+    if(view.page!=UI_GALLERY)return false;
+    if(!s_gallery_valid) {
+        xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+        if(s_ui.page==UI_GALLERY)s_ui.loading=1;
+        xSemaphoreGive(s_ui_lock);
+        if(!s_scan_pending && !request_scan()) {
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            if(s_ui.page==UI_GALLERY){s_ui.error=UI_ERR_READ;s_ui.loading=0;}
+            xSemaphoreGive(s_ui_lock);
+        }
+        return true;
+    }
+    const gallery_item_t *item=photo_gallery_item(view.photo_index);
+    if(!item)return false;
+    if(s_display_valid && s_display_session==item->info.session &&
+       s_display_number==item->info.number) {
+        if(view.loading) {
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            if(s_ui.page==UI_GALLERY)s_ui.loading=0;
+            xSemaphoreGive(s_ui_lock);
+            return true;
+        }
+        return false;
+    }
+    if(s_load_pending) {
+        if(s_load_session==item->info.session && s_load_number==item->info.number)return false;
+        // The user moved to another photo. Drop the stale request instead of
+        // making every further key wait behind a large old original.
+        ++s_load_seq;s_load_pending=false;
+        storage_worker_cancel();
+    }
+    const uint8_t *data;size_t size;uint16_t width,height;
+    if(photo_thumb_cache_get(item->info.session,item->info.number,
+                             &data,&size,&width,&height)) {
+        esp_err_t error=show_gallery_photo(item,data,size,width,height);
+        if(error!=ESP_OK)photo_thumb_cache_remove(item->info.session,item->info.number);
+        return true;
+    }
+    if(!request_photo_load(item,true)) {
+        xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+        if(s_ui.page==UI_GALLERY){s_ui.error=UI_ERR_READ;s_ui.loading=0;}
+        xSemaphoreGive(s_ui_lock);
+        return true;
+    }
+    return true;
+}
+
+static void preheat_latest(void)
+{
+    int count=photo_gallery_count();
+    if(count<1 || s_load_pending)return;
+    const gallery_item_t *item=photo_gallery_item(count-1);
+    if(!item)return;
+    const uint8_t *data;size_t size;uint16_t width,height;
+    if(photo_thumb_cache_get(item->info.session,item->info.number,
+                             &data,&size,&width,&height))return;
+    if(!request_photo_load(item,false))ESP_LOGW(TAG,"Latest thumbnail preload skipped");
+}
+
+static void enter_gallery(void)
+{
+    bool valid=s_gallery_valid;
+    int count=valid?photo_gallery_count():0;
+    s_display_valid=false;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+    s_ui.loading=1;
+    s_ui.selected=0;
+    s_ui.error=UI_ERR_NONE;
+    if(valid) {
+        s_ui.photo_count=count;
+        s_ui.photo_index=count?count-1:0;
+        s_ui.loading=count>0;
+    }
+    xSemaphoreGive(s_ui_lock);
+    if(valid) {
+        if(count>0)request_photo_display();
+    } else if(!request_scan()) {
+        xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+        s_ui.loading=0;s_ui.error=UI_ERR_READ;
+        xSemaphoreGive(s_ui_lock);
+    }
+}
+
+static bool handle_scan_event(const storage_event_t *event)
+{
+    if(!s_scan_pending || event->seq!=s_scan_seq)return false;
+    s_scan_pending=false;
+    bool mounted=event->mount_error==ESP_OK;
+    if(event->error==ECANCELED) {
+        s_gallery_valid=false;
+        bool retry=false;
+        xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+        if(s_ui.page==UI_GALLERY && s_ui.loading)retry=true;
+        xSemaphoreGive(s_ui_lock);
+        if(retry)request_scan();
+        return true;
+    }
+    bool success=mounted && event->error==0;
+    s_gallery_valid=success;
+    if(success)s_display_valid=false;
+    bool page_gallery=false;
+    int count=success?event->count:0;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+    s_ui.card=mounted;
+    page_gallery=s_ui.page==UI_GALLERY;
+    if(success) {
+        s_ui.photo_count=count;
+        s_ui.photo_index=count?count-1:0;
+        if(page_gallery) {
+            s_ui.error=UI_ERR_NONE;s_ui.loading=count>0;s_ui.selected=0;
+        } else {
+            s_ui.loading=0;
+        }
+    } else if(page_gallery) {
+        s_ui.error=mounted?UI_ERR_READ:UI_ERR_NO_CARD;
+        s_ui.loading=0;s_ui.selected=0;
+    } else {
+        s_ui.loading=0;
+    }
+    xSemaphoreGive(s_ui_lock);
+    if(success && count>0) {
+        if(page_gallery)request_photo_display();
+        else preheat_latest();
+    }
+    return true;
+}
+
+static bool handle_load_event(storage_event_t *event)
+{
+    if(!s_load_pending || event->seq!=s_load_seq) {
+        free(event->data);return false;
+    }
+    s_load_pending=false;
+    bool ok=event->error==0 && event->data && event->size>=4;
+    if(ok && event->thumbnail) {
+        photo_thumb_cache_put(event->session,event->number,event->width,event->height,
+                              event->data,event->size);
+    }
+    ui_model_t view;
+    xSemaphoreTake(s_ui_lock,portMAX_DELAY);view=s_ui;xSemaphoreGive(s_ui_lock);
+    const gallery_item_t *item=NULL;
+    bool matches=false;
+    if(view.page==UI_GALLERY && s_gallery_valid) {
+        item=photo_gallery_item(view.photo_index);
+        matches=item && item->info.session==event->session &&
+                item->info.number==event->number;
+    }
+    bool fatal_current=false;
+    if(matches) {
+        if(ok) {
+            esp_err_t error=show_gallery_photo(item,event->data,event->size,
+                                               event->width,event->height);
+            if(error!=ESP_OK) {
+                if(event->thumbnail)photo_thumb_cache_remove(event->session,event->number);
+                fatal_current=true;
+            }
+        } else if(event->error==ECANCELED) {
+            /* The final request below retries the selected photo. */
+        } else if(!event->allow_original) {
+            /* No THM: retry through the original fallback path below. */
+        } else {
+            int error=event->mount_error==ESP_OK?UI_ERR_READ:UI_ERR_NO_CARD;
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            if(s_ui.page==UI_GALLERY) {
+                s_ui.error=error;s_ui.loading=0;s_ui.selected=0;
+                if(error==UI_ERR_NO_CARD)s_ui.card=0;
+            }
+            xSemaphoreGive(s_ui_lock);
+            if(error==UI_ERR_NO_CARD)s_gallery_valid=false;
+            s_display_valid=false;
+            fatal_current=true;
+        }
+    }
+    free(event->data);
+    bool changed=matches;
+    if(view.page==UI_GALLERY && s_gallery_valid && !fatal_current) {
+        if(request_photo_display())changed=true;
+    }
+    return changed;
+}
+
+static bool service_storage_events(void)
+{
+    bool changed=false;
+    storage_event_t event;
+    while(xQueueReceive(s_storage_events,&event,0)==pdTRUE) {
+        if(event.type==STORAGE_EVENT_SCAN)changed|=handle_scan_event(&event);
+        else if(event.type==STORAGE_EVENT_LOAD)changed|=handle_load_event(&event);
+    }
+    return changed;
 }
 
 static void delete_photo(void)
 {
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t selected=s_ui;xSemaphoreGive(s_ui_lock);
+    bool was_valid=s_gallery_valid;
     draw_ui();web_service_publish(&selected);
-    xSemaphoreTake(s_storage,portMAX_DELAY);
-    int error=photo_gallery_delete("/sdcard/DCIM",selected.photo_index,selected.photo.session,selected.photo.number);
-    int scan_error=error?0:photo_gallery_scan("/sdcard/DCIM");
-    int count=photo_gallery_count();
-    xSemaphoreGive(s_storage);
+    cancel_gallery_background();
+    storage_job_t job={.type=STORAGE_JOB_DELETE,.index=selected.photo_index,
+                       .session=selected.photo.session,.number=selected.photo.number};
+    storage_result_t result;
+    storage_worker_call(&job,&result);
+    bool mounted=result.mount_error==ESP_OK;
+    bool deleted=result.error==0;
+    bool scan_ok=deleted && result.scan_error==0;
+    int count=mounted?result.count:0;
+    int error=mounted?(deleted?(scan_ok?UI_ERR_NONE:UI_ERR_READ):UI_ERR_DELETE):UI_ERR_NO_CARD;
+    if(deleted)photo_thumb_cache_remove(selected.photo.session,selected.photo.number);
+    if(mounted) {
+        s_gallery_valid=deleted?scan_ok:was_valid;
+    } else {
+        s_gallery_valid=false;
+    }
+    uint32_t now=now_ms();
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);
     s_ui.busy=0;s_ui.selected=0;
-    s_ui.error=UI_ERR_NONE;
+    s_ui.card=mounted;
+    s_ui.error=error;
     s_ui.photo_count=count;
     s_ui.photo_index=count?(selected.photo_index<count?selected.photo_index:count-1):0;
     if(!count)memset(&s_ui.photo,0,sizeof(s_ui.photo));
+    s_ui.loading=deleted && scan_ok && count>0;
+    s_ui.notice=error?2:3;s_ui.notice_until=now+(error?2200:1300);
     xSemaphoreGive(s_ui_lock);
-    // Reload also removes the confirmation/busy overlay after a failed delete.
-    if(count)load_photo();
-    xSemaphoreTake(s_ui_lock,portMAX_DELAY);
-    if(error || scan_error) {
-        s_ui.error=error?UI_ERR_DELETE:UI_ERR_READ;s_ui.notice=2;s_ui.notice_until=now_ms()+2200;
-    } else if(s_ui.error==UI_ERR_NONE) {
-        s_ui.notice=3;s_ui.notice_until=now_ms()+1300;
-    }
-    xSemaphoreGive(s_ui_lock);
-    ESP_LOGI(TAG,"Delete S%06lu/IMG %06lu: %s; gallery=%d",
+    if(deleted && scan_ok && count>0)request_photo_display();
+    ESP_LOGI(TAG,"Delete S%06lu/IMG %06lu: %s; scan=%d; gallery=%d",
              (unsigned long)selected.photo.session,(unsigned long)selected.photo.number,
-             error?strerror(error):"OK",count);
+             deleted?"OK":strerror(result.error),result.scan_error,count);
 }
 
 static void take_photo(void)
 {
     s_preview_paused=true;
     xSemaphoreTake(s_camera_lock,portMAX_DELAY);
+    // Drop keys queued before the modal capture. New presses are already
+    // rejected by the button task while busy; presses after busy clears stay.
+    xQueueReset(s_keys);
     draw_ui();
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);ui_model_t status=s_ui;xSemaphoreGive(s_ui_lock);
     web_service_publish(&status);
-    xSemaphoreTake(s_storage,portMAX_DELAY);
+    cancel_gallery_background();
     int failure = UI_ERR_WRITE;
     photo_saved_t saved = {0};
-    if (sd_card_mount() != ESP_OK) { failure = UI_ERR_NO_CARD; goto finish; }
+    uint8_t *thumbnail=NULL;
+    size_t thumbnail_size=0;
+    bool review_ok=false;
     esp_err_t error = camera_service_photo_mode(true);
     if (error != ESP_OK) { failure = UI_ERR_CAMERA; goto restore; }
     camera_fb_t *frame = camera_service_get();
     if (frame) { camera_service_return(frame); }
     frame = camera_service_get();
     if (!frame) { failure = UI_ERR_CAMERA; goto restore; }
-    int result = sd_card_save_oriented(frame->buf,frame->len,FIXED_PHOTO_TURNS,&saved);
-    failure = result == 0 ? UI_ERR_NONE : result == ENOSPC ? UI_ERR_FULL : UI_ERR_WRITE;
+    storage_job_t job={.type=STORAGE_JOB_SAVE,.jpeg=frame->buf,.jpeg_size=frame->len,
+                        .turns=FIXED_PHOTO_TURNS};
+    storage_result_t result;
+    storage_worker_call(&job,&result);
+    saved=result.saved;
+    failure = result.mount_error != ESP_OK ? UI_ERR_NO_CARD :
+              result.error == 0 ? UI_ERR_NONE :
+              result.error == ENOSPC ? UI_ERR_FULL : UI_ERR_WRITE;
     if (!failure) { ESP_LOGI(TAG, "Saved %s (%ux%u, %u bytes)", saved.path,
                              (unsigned)frame->width, (unsigned)frame->height, (unsigned)frame->len); }
-    else { ESP_LOGE(TAG, "Save: %s", strerror(result)); }
-    camera_service_return(frame);
-    if (!failure && s_ui.review) {
+    else { ESP_LOGE(TAG, "Save: %s", strerror(result.error)); }
+    if (!failure) {
+        esp_err_t thumb_error=photo_thumbnail_generate(frame->buf,frame->len,
+                                                       FIXED_PHOTO_TURNS,
+                                                       &thumbnail,&thumbnail_size);
+        if(thumb_error==ESP_OK) {
+            uint16_t display_width=0,display_height=0;
+            if(photo_thumbnail_info(thumbnail,thumbnail_size,
+                                    &display_width,&display_height)) {
+                photo_thumb_cache_put(saved.session,saved.photo,display_width,display_height,
+                                      thumbnail,thumbnail_size);
+            }
+            storage_job_t thumb_job={.type=STORAGE_JOB_SAVE_THUMB,
+                                     .jpeg=thumbnail,.jpeg_size=thumbnail_size};
+            snprintf(thumb_job.path,sizeof(thumb_job.path),"%s",saved.path);
+            storage_result_t thumb_result;
+            storage_worker_call(&thumb_job,&thumb_result);
+            if(thumb_result.error) {
+                ESP_LOGW(TAG,"Thumbnail save failed: %s",strerror(thumb_result.error));
+            }
+        } else {
+            ESP_LOGW(TAG,"Thumbnail generation failed: %s",esp_err_to_name(thumb_error));
+        }
+    }
+    if (!failure && status.review) {
 #if !CONFIG_CAMERA_HEADLESS_UI
         unsigned w, h;
         xSemaphoreTake(s_lcd_lock,portMAX_DELAY);
-        esp_err_t review_error=jpeg_preview_file(saved.path,&w,&h);
+        const uint8_t *review_data=thumbnail ? thumbnail : frame->buf;
+        size_t review_size=thumbnail ? thumbnail_size : frame->len;
+        ui_model_t review_ui=status;
+        ui_capture_result(&review_ui,UI_ERR_NONE,saved.session,saved.photo,now_ms());
+        review_ui.loading=0;
+        esp_err_t review_error=display_frame_begin();
+        if(review_error==ESP_OK) {
+            review_error=jpeg_preview_memory_draw(review_data,review_size,&w,&h);
+            if(review_error==ESP_OK)review_error=ui_display_draw(&review_ui,now_ms());
+            esp_err_t present_error=display_frame_end(review_error==ESP_OK);
+            if(review_error==ESP_OK)review_error=present_error;
+        }
         xSemaphoreGive(s_lcd_lock);
         if (review_error!=ESP_OK) { ESP_LOGW(TAG, "Saved photo review failed"); }
+        else { review_ok=true; }
 #endif
     }
+    free(thumbnail);
+    camera_service_return(frame);
 restore:
     error = camera_service_photo_mode(false);
     if (error != ESP_OK) { ESP_LOGW(TAG, "Preview restore: %s", esp_err_to_name(error)); }
-finish:
+    // Hold the finished review frame without stalling the key loop. Any key or
+    // the timeout clears it; the preview task simply waits while it is active.
+    s_review_hold_until=review_ok?now_ms()+1000:0;
     xSemaphoreGive(s_camera_lock);
     s_preview_paused=false;
-    xSemaphoreGive(s_storage);
     xSemaphoreTake(s_ui_lock, portMAX_DELAY);
     ui_capture_result(&s_ui, failure, saved.session, saved.photo, now_ms());
     if (failure == UI_ERR_NO_CARD) { s_ui.card = 0; }
+    s_ui.loading=0;
     xSemaphoreGive(s_ui_lock);
     draw_ui();
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);status=s_ui;xSemaphoreGive(s_ui_lock);
     web_service_publish(&status);
-    vTaskDelay(pdMS_TO_TICKS(!failure && s_ui.review ? 1000 : 350));
-    xQueueReset(s_keys);
+    if(status.card)request_scan();
 }
 
 static void camera_preview_task(void *arg)
@@ -218,7 +552,9 @@ static void camera_preview_task(void *arg)
     for (;;) {
         ui_model_t snapshot;
         xSemaphoreTake(s_ui_lock,portMAX_DELAY);snapshot=s_ui;xSemaphoreGive(s_ui_lock);
-        if (s_preview_paused || snapshot.page!=UI_LIVE || snapshot.busy) {
+        bool review_hold=s_review_hold_until &&
+                         (int32_t)(now_ms()-s_review_hold_until)<0;
+        if (s_preview_paused || snapshot.page!=UI_LIVE || snapshot.busy || review_hold) {
             displayed=0;stats_at=now_ms();
             capture_us=decode_us=overlay_us=wait_us=0;display_get_stats(&previous);
             vTaskDelay(pdMS_TO_TICKS(3));
@@ -437,7 +773,9 @@ void app_main(void)
     s_camera_lock = xSemaphoreCreateMutex();s_lcd_lock=xSemaphoreCreateMutex();
     s_storage = xSemaphoreCreateMutex();
     s_keys = xQueueCreate(4, sizeof(uint8_t));
-    ESP_ERROR_CHECK(s_ui_lock && s_camera_lock && s_lcd_lock && s_keys && s_storage ? ESP_OK : ESP_ERR_NO_MEM);
+    s_storage_events = xQueueCreate(6, sizeof(storage_event_t));
+    ESP_ERROR_CHECK(s_ui_lock && s_camera_lock && s_lcd_lock && s_keys && s_storage &&
+                    s_storage_events ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(web_service_init(s_storage,s_keys));
 #if CONFIG_CAMERA_BOARD_N16R2_PSRAM
     ui_init(&s_ui, 1);
@@ -493,38 +831,65 @@ void app_main(void)
     draw_ui();
     int card_ready=sd_card_mount()==ESP_OK;
     xSemaphoreTake(s_ui_lock,portMAX_DELAY);s_ui.card=card_ready;xSemaphoreGive(s_ui_lock);
-    ESP_LOGI(TAG, "After SD mount: K1 GPIO14=%d; input configuration follows", gpio_get_level(BOARD_KEY1));
-    gpio_dump_io_configuration(stdout, 1ULL << BOARD_KEY1);
+    s_thumbnail_pool=heap_caps_malloc(PHOTO_THUMB_CACHE_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!s_thumbnail_pool || !photo_thumb_cache_init(s_thumbnail_pool,PHOTO_THUMB_CACHE_BYTES)) {
+        ESP_LOGW(TAG,"Thumbnail PSRAM cache unavailable (%u bytes requested)",PHOTO_THUMB_CACHE_BYTES);
+        free(s_thumbnail_pool);
+        s_thumbnail_pool=NULL;
+    } else {
+        ESP_LOGI(TAG,"Thumbnail cache: %u slots x %u bytes in PSRAM; free PSRAM=%u",
+                 PHOTO_THUMB_CACHE_SLOTS,PHOTO_THUMB_CACHE_SLOT_BYTES,
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    }
+    ESP_LOGI(TAG, "After peripherals: key GPIO input/pull configuration follows");
+    gpio_dump_io_configuration(stdout,(1ULL<<BOARD_KEY1)|(1ULL<<BOARD_KEY2)|
+                                      (1ULL<<BOARD_KEY3)|(1ULL<<BOARD_KEY4));
     apply_settings();
     ESP_ERROR_CHECK(xTaskCreatePinnedToCore(camera_preview_task,"camera_preview",8192,NULL,5,NULL,1)==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    esp_err_t worker_error=storage_worker_start(s_storage,s_storage_events);
+    if(worker_error!=ESP_OK) {
+        ESP_LOGE(TAG,"Storage worker unavailable: %s",esp_err_to_name(worker_error));
+    } else if(card_ready) {
+        request_scan();
+    }
     bool dirty = true;
     for (;;) {
         uint32_t now = now_ms();
+        if(service_storage_events()){dirty=true;}
         xSemaphoreTake(s_ui_lock, portMAX_DELAY);
         int had_notice = s_ui.notice;
         ui_tick(&s_ui, now);
         dirty |= had_notice != s_ui.notice;
-        bool restore_photo=had_notice && !s_ui.notice && s_ui.page==UI_GALLERY && s_ui.photo_count>0;
         xSemaphoreGive(s_ui_lock);
-        if(restore_photo)load_photo();
         uint8_t key;
         if (xQueueReceive(s_keys, &key, 0) == pdTRUE) {
-            if (key == UI_KEY4 && s_ui.page == UI_LIVE && !s_ui.card) {
-                xSemaphoreTake(s_storage,portMAX_DELAY);
-                int card = sd_card_mount() == ESP_OK;
-                xSemaphoreGive(s_storage);
-                xSemaphoreTake(s_ui_lock, portMAX_DELAY); s_ui.card = card; xSemaphoreGive(s_ui_lock);
+            s_review_hold_until=0;
+            bool retry_mount=false;
+            xSemaphoreTake(s_ui_lock,portMAX_DELAY);
+            retry_mount=key==UI_KEY4 && s_ui.page==UI_LIVE && !s_ui.card;
+            xSemaphoreGive(s_ui_lock);
+            if (retry_mount) {
+                cancel_gallery_background();
+                storage_job_t mount_job={.type=STORAGE_JOB_MOUNT};
+                storage_result_t mount_result;
+                storage_worker_call(&mount_job,&mount_result);
+                bool card=mount_result.mount_error==ESP_OK;
+                xSemaphoreTake(s_ui_lock, portMAX_DELAY);s_ui.card=card;xSemaphoreGive(s_ui_lock);
             }
             xSemaphoreTake(s_ui_lock, portMAX_DELAY);
             int old_page=s_ui.page;
             int action = ui_key(&s_ui, key, now);
             int new_page=s_ui.page;
+            if(new_page!=UI_GALLERY)s_ui.loading=0;
             xSemaphoreGive(s_ui_lock);
             ESP_LOGI(TAG, "K%d handled: page %d -> %d, action=%d", key + 1, old_page, new_page, action);
-            if (old_page==UI_SETTINGS && s_ui.page!=UI_SETTINGS) { commit_settings(); }
+            if (old_page==UI_SETTINGS && new_page!=UI_SETTINGS) { commit_settings(); }
             if (action == UI_ACT_CAPTURE) { commit_settings();take_photo(); }
-            if (action == UI_ACT_GALLERY) { gallery(); }
-            if (action == UI_ACT_LOAD) { load_photo(); }
+            if (action == UI_ACT_GALLERY) { enter_gallery(); }
+            if (action == UI_ACT_LOAD) {
+                // Also restore image pixels covered by a cancelled modal.
+                s_display_valid=false;request_photo_display();
+            }
             if (action == UI_ACT_DELETE) { delete_photo(); }
             if (action == UI_ACT_APPLY) {
                 apply_settings();s_settings_pending=true;s_settings_changed=now_ms();

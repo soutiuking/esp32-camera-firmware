@@ -241,12 +241,22 @@ fail:
 esp_err_t sd_card_mount(void)
 {
     if (s_mounted) { return ESP_OK; }
-    bool retryable;
-    esp_err_t err = mount_once(CONFIG_CAMERA_SD_CLOCK_KHZ, &retryable);
-    if (err != ESP_OK && retryable) {
-        ESP_LOGW(TAG, "Retry once with a fresh host at 400 kHz; fixed supply cannot power-cycle the card");
+    // Start at the configured rate and step down only after a transport-level
+    // failure. Each retry uses a completely fresh host; the card supply is fixed.
+    static const uint32_t fallback_rates[] = {4000, 400};
+    uint32_t previous = CONFIG_CAMERA_SD_CLOCK_KHZ;
+    bool retryable = false;
+    esp_err_t err = mount_once(previous, &retryable);
+    for (unsigned i = 0; err != ESP_OK && retryable &&
+         i < sizeof(fallback_rates) / sizeof(fallback_rates[0]); ++i) {
+        uint32_t frequency = fallback_rates[i];
+        if (frequency >= previous) { continue; }
+        ESP_LOGW(TAG, "SD mount at %lu kHz failed; retrying at %lu kHz",
+                 (unsigned long)previous, (unsigned long)frequency);
         vTaskDelay(pdMS_TO_TICKS(200));
-        err = mount_once(SDMMC_FREQ_PROBING, &retryable);
+        retryable = false;
+        err = mount_once(frequency, &retryable);
+        previous = frequency;
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "SD unavailable; retry with K2/K4. Identification timeouts cannot be fixed by formatting");
@@ -261,3 +271,6 @@ int sd_card_save(const unsigned char *jpeg, size_t size, photo_saved_t *saved)
 
 int sd_card_save_oriented(const unsigned char *jpeg,size_t size,unsigned turns,photo_saved_t *saved)
 { return s_mounted ? photo_store_save_oriented(&s_store,jpeg,size,turns,saved) : ENODEV; }
+
+int sd_card_save_thumbnail(const char *photo_path,const unsigned char *jpeg,size_t size)
+{ return s_mounted ? photo_store_save_thumbnail(photo_path,jpeg,size) : ENODEV; }

@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s);
 let status=null, photos=[], selected=new Map(), cursor='', more=false, listing=false, previousShot='', lastLive=0, streamActive=false, streamReady=false, streamTimeout=0, streamFallback=false;
 const pages=['实时取景','功能菜单','照片回看','设备设置','设备信息'];
 const errors=['','未检测到存储卡','存储卡已满','摄像头未连接','照片保存失败','照片读取失败','照片删除失败','预览失败，正在重试'];
-const fileUrl=(id,download=false)=>`/api/photo?id=${encodeURI(id)}${download?'&download=1':''}`;
+const fileUrl=(id,download=false,thumb=false)=>`/api/photo?id=${encodeURI(id)}${download?'&download=1':''}${thumb?'&thumb=1':''}`;
 function toast(value){$('#toast').textContent=value;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3000);}
 function stopStream(){clearTimeout(streamTimeout);$('#live').removeAttribute('src');streamActive=false;streamReady=false;}
 function fallbackStream(reason){
@@ -25,7 +25,7 @@ function updateState(s){
   streamTimeout=setTimeout(()=>fallbackStream('连接超时'),4000);
  }
  else if(!shouldStream){if(streamActive)stopStream();streamFallback=false;}
- $('#status').textContent=s.busy?'正在保存照片':s.error?errors[s.error]:s.camera?'相机就绪':'等待摄像头';
+ $('#status').textContent=s.busy?'正在保存照片':s.loading?'正在读取相册':s.error?errors[s.error]:s.camera?'相机就绪':'等待摄像头';
  $('#page').textContent=pages[s.page]||'相机状态';$('#resolution').textContent=`${s.width} × ${s.height}`;
  $('#quality').textContent=`Q${s.quality}`;$('#fps').textContent=s.simulation?'实板待测':`${Number(s.fps).toFixed(1)} FPS`;
  $('#card').textContent=s.card?'已挂载':'未就绪';$('#wifi').textContent=s.wifiError?'启动失败':s.wifiActive?'已开启':s.wifi?'启动中':'已关闭';
@@ -55,10 +55,10 @@ function photoCard(photo){
  const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label',`选择照片 ${photo.id}`);check.checked=selected.has(photo.id);article.classList.toggle('selected',check.checked);
  check.addEventListener('change',()=>{if(check.checked)selected.set(photo.id,photo);else selected.delete(photo.id);article.classList.toggle('selected',check.checked);selectCount();});label.append(check);
  const button=document.createElement('button');button.className='photo-open';button.setAttribute('aria-label',`预览照片 ${photo.id}`);
- const image=document.createElement('img');image.loading='lazy';image.src=fileUrl(photo.id);image.alt=`照片 ${photo.number}`;
+ const image=document.createElement('img');image.loading='lazy';image.src=fileUrl(photo.id,false,true);image.alt=`照片 ${photo.number}`;
  const info=document.createElement('div');info.className='photo-info';const name=document.createElement('strong');name.textContent=`IMG ${String(photo.number).padStart(6,'0')}`;
  const sub=document.createElement('span');sub.textContent=`批次 ${String(photo.session).padStart(6,'0')} · ${bytes(photo.bytes)}`;info.append(name,sub);button.append(image,info);button.addEventListener('click',()=>showPhoto(photo));
- const foot=document.createElement('div');foot.className='photo-foot';const description=document.createElement('span');description.textContent='JPEG 原始文件';const download=document.createElement('a');download.href=fileUrl(photo.id,true);download.download=photo.id.split('/').pop();download.textContent='下载 ↓';foot.append(description,download);article.append(label,button,foot);return article;
+ const foot=document.createElement('div');foot.className='photo-foot';const description=document.createElement('span');description.textContent='JPEG 预览图';const download=document.createElement('a');download.href=fileUrl(photo.id,true);download.download=photo.id.split('/').pop();download.textContent='下载原图 ↓';foot.append(description,download);article.append(label,button,foot);return article;
 }
 async function loadPhotos(reset=false){
  if(listing)return;
@@ -71,8 +71,8 @@ async function loadPhotos(reset=false){
  }catch(error){$('#album-error').textContent=error.message;$('#empty').textContent='相册暂不可用。';}finally{listing=false;}
 }
 function showPhoto(photo){
- $('#viewer-title').textContent=photo.id;$('#photo-info').textContent=`${bytes(photo.bytes)} · 正在读取原图`;
- $('#photo-full').src=fileUrl(photo.id);$('#photo-full').onload=()=>{$('#photo-info').textContent=`${$('#photo-full').naturalWidth} × ${$('#photo-full').naturalHeight} · ${bytes(photo.bytes)} · 原始 JPEG`;};$('#photo-full').onerror=()=>{$('#photo-info').textContent='照片无法读取，请检查存储卡';};
+ $('#viewer-title').textContent=photo.id;$('#photo-info').textContent=`${bytes(photo.bytes)} · 正在读取预览图`;
+ $('#photo-full').src=fileUrl(photo.id,false,true);$('#photo-full').onload=()=>{$('#photo-info').textContent=`${$('#photo-full').naturalWidth} × ${$('#photo-full').naturalHeight} · 预览缩略图 · 原图 ${bytes(photo.bytes)}`;};$('#photo-full').onerror=()=>{$('#photo-info').textContent='照片无法读取，请检查存储卡';};
  $('#download-one').href=fileUrl(photo.id,true);$('#download-one').download=photo.id.split('/').pop();$('#viewer').showModal();
 }
 $('#close-viewer').addEventListener('click',()=>$('#viewer').close());$('#viewer').addEventListener('click',e=>{if(e.target===$('#viewer'))$('#viewer').close();});

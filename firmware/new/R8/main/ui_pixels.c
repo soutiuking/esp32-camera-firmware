@@ -73,6 +73,18 @@ void ui_render_region(const ui_model_t *ui, uint32_t now, int first_y, int heigh
     ui_render(ui, &painter, now);
 }
 
+void ui_paint_region(int width,int first_y,int height,uint16_t *pixels,uint8_t *mask,
+                     ui_region_paint_fn paint,void *context)
+{
+    region_t region;
+    region.first_y=first_y;region.height=height;region.width=width;
+    region.pixels=pixels;region.mask=mask;
+    memset(mask,0,(size_t)width*height);
+    ui_painter_t painter;
+    painter.ctx=&region;painter.fill=fill;painter.text=draw_text;
+    paint(&painter,context);
+}
+
 void ui_render_small_region(const ui_model_t *ui,uint32_t now,int first_y,int height,
                              uint16_t *pixels,uint8_t *mask)
 {

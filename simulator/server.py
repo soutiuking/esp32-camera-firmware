@@ -36,7 +36,7 @@ class UiModel(C.Structure):
         ("session",C.c_uint32),("number",C.c_uint32),("notice_until",C.c_uint32),("photo",UiPhoto)]
 
 class UiModelOsd(UiModel):
-    _fields_=[("show_osd",C.c_int)]
+    _fields_=[("show_osd",C.c_int),("loading",C.c_int)]
 
 def normalize_camera_url(value):
     value=value.strip()
@@ -365,7 +365,8 @@ class Lab:
 
     def composite_remote_camera(self,jpeg,state):
         model=self.model_type()
-        if isinstance(model,UiModelOsd):model.show_osd=int(state.get("showOsd",1))
+        if isinstance(model,UiModelOsd):
+            model.show_osd=int(state.get("showOsd",1));model.loading=int(state.get("loading",0))
         model.page=int(state.get("page",0));model.selected=int(state.get("selected",0))
         model.photo_index=int(state.get("photoIndex",0));model.photo_count=int(state.get("photoCount",0))
         model.profile=int(state.get("profile",2));model.sensor=int(state.get("sensor",0))

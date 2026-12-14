@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "photo_thumbnail_format.h"
 
 static int io_error(void) { return errno ? errno : EIO; }
 
@@ -251,3 +252,34 @@ int photo_store_save(photo_store_t *store,const uint8_t *jpeg,size_t size,photo_
 int photo_store_save_oriented(photo_store_t *store,const uint8_t *jpeg,size_t size,
                               unsigned turns,photo_saved_t *saved)
 { return save_impl(store,jpeg,size,true,turns,saved); }
+
+int photo_store_save_thumbnail(const char *photo_path,const uint8_t *jpeg,size_t size)
+{
+    if (!photo_path || !jpeg || size < 4 || size > PHOTO_THUMB_MAX_BYTES ||
+        jpeg[0] != 0xff || jpeg[1] != 0xd8 ||
+        jpeg[size - 2] != 0xff || jpeg[size - 1] != 0xd9) {
+        return EINVAL;
+    }
+    char final_path[PHOTO_PATH_MAX], temp_path[PHOTO_PATH_MAX];
+    if (!photo_thumbnail_path(photo_path, final_path, sizeof(final_path))) {
+        return EINVAL;
+    }
+    size_t length = strlen(final_path);
+    memcpy(temp_path, final_path, length + 1);
+    // Never reuse the original's IMG_*.TMP name, which can still be present
+    // after an interrupted save. The sidecar temp uses its own suffix.
+    temp_path[length - 1] = 'T';
+    int fd = open(temp_path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd < 0) { return io_error(); }
+    int err = write_all(fd, jpeg, size);
+    if (!err && fsync(fd) != 0) { err = io_error(); }
+    if (close(fd) != 0 && !err) { err = io_error(); }
+    if (!err) {
+        bool exists = false;
+        err = path_exists(final_path, &exists);
+        if (err || exists) { if (!err) { err = EEXIST; } }
+    }
+    if (!err && rename(temp_path, final_path) != 0) { err = io_error(); }
+    if (err) { unlink(temp_path); }
+    return err;
+}

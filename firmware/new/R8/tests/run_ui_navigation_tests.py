@@ -81,9 +81,24 @@ int main(void) {
     assert(ui_key(&ui,UI_KEY4,1140) == UI_ACT_NONE && ui.busy);
     ui.busy=0;ui.photo_count=0;
     assert(ui_key(&ui,UI_KEY4,1150) == UI_ACT_NONE && ui.page == UI_LIVE);
+    ui.page=UI_GALLERY;ui.card=1;ui.photo_count=2;ui.photo_index=1;ui.loading=1;ui.camera=1;
+    assert(ui_key(&ui,UI_KEY2,1160) == UI_ACT_NONE && ui.photo_index==1);
+    assert(ui_key(&ui,UI_KEY4,1170) == UI_ACT_NONE && ui.page==UI_GALLERY && !ui.selected);
+    assert(ui_key(&ui,UI_KEY1,1180) == UI_ACT_NONE && ui.page==UI_LIVE && !ui.loading);
+    char state[2048];ui_status_json(&ui,1180,state,sizeof(state));
+    assert(strstr(state,"\"loading\":"));
+    ui_button_t button;ui_button_init(&button,0,0);
+    assert(!ui_button_sample(&button,1,0));
+    assert(ui_button_sample(&button,1,5));
+    assert(!ui_button_sample(&button,1,6));
+    assert(!ui_button_sample(&button,0,20));
+    assert(!ui_button_sample(&button,0,49));
+    assert(!ui_button_sample(&button,0,50));
+    assert(!ui_button_sample(&button,1,55));
+    assert(ui_button_sample(&button,1,60));
     ui.busy = 1;
     assert(ui_key(&ui,UI_KEY1,1200) == UI_ACT_NONE && ui.page == UI_LIVE);
-    puts("PASS: R8 1920x1080 resolution persistence, R2 stays capped, no-card gallery retry/exit, normal navigation");
+    puts("PASS: R8 1920x1080 resolution persistence, R2 stays capped, no-card gallery retry/exit, loading key gate, short-press debounce");
     return 0;
 }
 ''')

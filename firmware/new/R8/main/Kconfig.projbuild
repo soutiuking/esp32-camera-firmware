@@ -91,21 +91,36 @@ menu "Camera board"
     config CAMERA_BACKLIGHT_ACTIVE_LOW
         bool "Backlight active low"
         default n
+    config CAMERA_KEY_TEST_ONLY
+        bool "Isolated four-key test (LCD + GPIO inputs only)"
+        depends on !CAMERA_HEADLESS_UI
+        default n
+        help
+            Build a separate app_main that starts only the LCD and four key
+            inputs. No camera, SD, Wi-Fi, NVS, LED PWM or normal UI tasks.
+            Compare raw levels, application debounce and full press/release.
     config CAMERA_LCD_TEST_ONLY
         bool "LCD color bars only (no camera or SD initialization)"
+        depends on !CAMERA_KEY_TEST_ONLY
         default n
 
     config CAMERA_SD_CLOCK_KHZ
         int "SDMMC 1-bit clock (kHz)"
         range 400 20000
-        default 400
+        default 20000
+        help
+            Initial SDMMC clock. Mount transport failures retry at 4 MHz and
+            then 400 kHz with a fresh host. Higher rates still need card and
+            board validation.
 
     config CAMERA_SD_TEST_ONLY
         bool "SD identification / FAT read test only (no camera or Wi-Fi)"
+        depends on !CAMERA_KEY_TEST_ONLY
         default n
 
     config CAMERA_POWER_DIAGNOSTIC
         bool "Power isolation: no LCD/SD/Wi-Fi, K4 starts camera once"
+        depends on !CAMERA_KEY_TEST_ONLY
         default n
 
 endmenu

@@ -20,17 +20,26 @@ static inline bool photo_orientation_prefix(uint8_t output[PHOTO_ORIENTATION_PRE
     memcpy(output,prefix,sizeof(prefix));output[31]=orientation[turns];return true;
 }
 
+// Parses the orientation prefix from memory. Returns 4 for untagged data.
+static inline unsigned photo_orientation_parse(const uint8_t *bytes,size_t size)
+{
+    if(!bytes || size<PHOTO_ORIENTATION_PREFIX_BYTES)return 4;
+    uint8_t expected[PHOTO_ORIENTATION_PREFIX_BYTES];
+    for(unsigned i=0;i<4;++i) {
+        photo_orientation_prefix(expected,i);
+        if(!memcmp(bytes,expected,PHOTO_ORIENTATION_PREFIX_BYTES))return i;
+    }
+    return 4;
+}
+
 // Reads the orientation prefix emitted by this camera. Older untagged JPEGs
 // keep their original orientation; their historical capture angle is unknown.
 static inline unsigned photo_orientation_read(FILE *file)
 {
-    uint8_t bytes[PHOTO_ORIENTATION_PREFIX_BYTES],expected[PHOTO_ORIENTATION_PREFIX_BYTES];
+    uint8_t bytes[PHOTO_ORIENTATION_PREFIX_BYTES];
     unsigned turns=4; // Untagged / unknown; caller may supply a legacy fallback.
     if(fread(bytes,1,sizeof(bytes),file)==sizeof(bytes)) {
-        for(unsigned i=0;i<4;++i) {
-            photo_orientation_prefix(expected,i);
-            if(!memcmp(bytes,expected,sizeof(bytes))){turns=i;break;}
-        }
+        turns=photo_orientation_parse(bytes,sizeof(bytes));
     }
     rewind(file);return turns;
 }

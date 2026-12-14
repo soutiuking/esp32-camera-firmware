@@ -50,7 +50,8 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
 {
     (void)now;
     bool photo_backdrop = (ui->page == UI_LIVE && ui->camera) ||
-                          (ui->page == UI_GALLERY && ui->card && ui->photo_count > 0 && ui->error != UI_ERR_READ);
+                          (ui->page == UI_GALLERY && !ui->loading && ui->card &&
+                           ui->photo_count > 0 && ui->error != UI_ERR_READ);
     if (!photo_backdrop) { box(p, 0, 0, 320, 240, BG); }
     box(p, 0, 0, 320, 28, BG);
     const char *page = ui->page == UI_LIVE ? "取景" : ui->page == UI_GALLERY ? "相册" :
@@ -111,7 +112,9 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
         }
         footer(p, "返回", "上移", "下移", "切换");
     } else if (ui->page == UI_GALLERY) {
-        if (ui->photo_count > 0 && ui->card) {
+        if (ui->loading) {
+            heading(p, "正在读取相册", "请稍候");
+        } else if (ui->photo_count > 0 && ui->card) {
             box(p, 0, 180, 320, 38, BG);
             snprintf(label, sizeof(label), "S%06lu / IMG %06lu", (unsigned long)ui->photo.session, (unsigned long)ui->photo.number);
             text(p, 10, 182, label, TEXT);
@@ -122,7 +125,8 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
         } else {
             heading(p, ui->card ? "还没有照片" : "请插入存储卡", "返回取景，按 K4 拍下第一张");
         }
-        footer(p, "返回", "上一张", "下一张", ui->card && ui->photo_count>0 ? "删除" : "取景");
+        if (ui->loading) { footer(p, "返回", "", "", "取景"); }
+        else { footer(p, "返回", "上一张", "下一张", ui->card && ui->photo_count>0 ? "删除" : "取景"); }
     } else {
         heading(p, "相机开发板", "ST7789 / 320 x 240 横屏");
         text(p, 16, 92, ui->profile == 1 ? "N16R2  2MB PSRAM" : "N16R8  8MB PSRAM", TEXT);
@@ -132,12 +136,12 @@ void ui_render(const ui_model_t *ui, const ui_painter_t *p, uint32_t now)
         text(p, 16, 188, "拍摄与预览参数独立", MUTED);
         footer(p, "返回", "", "", "取景");
     }
-    if(ui->page==UI_GALLERY && ui->selected==1 && !ui->busy) {
+    if(ui->page==UI_GALLERY && ui->selected==1 && !ui->busy && !ui->loading) {
         box(p,16,78,288,86,BG);
         text(p,30,90,"删除当前照片？",ERROR);
         text(p,30,116,"K4 确认删除，K1 取消",TEXT);
         text(p,30,140,"删除后无法恢复",MUTED);
-    } else if (ui->busy || ui->notice || ui->error) {
+    } else if (!ui->loading && (ui->busy || ui->notice || ui->error)) {
         uint16_t color = ui->error ? ERROR : ACCENT;
         box(p, 25, 98, 270, 48, BG);
         box(p, 25, 98, 4, 48, color);

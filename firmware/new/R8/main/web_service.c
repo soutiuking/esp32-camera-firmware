@@ -1,6 +1,7 @@
 #include "web_service.h"
 #include "photo_access.h"
 #include "photo_store.h"
+#include "photo_thumbnail_format.h"
 #include "display.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,18 +123,32 @@ static esp_err_t photos_handler(httpd_req_t *r)
 static esp_err_t photo_handler(httpd_req_t *r)
 {
     // Only canonical ASCII IDs are accepted, never arbitrary paths or URLs.
-    char query[160],id[64],path[PHOTO_PATH_MAX],download[8];
+    char query[160],id[64],path[PHOTO_PATH_MAX],download[8],thumb_filename[PHOTO_PATH_MAX];
     if (httpd_req_get_url_query_str(r,query,sizeof(query))!=ESP_OK ||
         httpd_query_key_value(query,"id",id,sizeof(id))!=ESP_OK ||
         photo_id_path("/sdcard/DCIM",id,path,sizeof(path))) {
         return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid photo ID");
     }
+    bool download_flag=httpd_query_key_value(query,"download",download,sizeof(download))==ESP_OK &&
+                       !strcmp(download,"1");
+    char thumb_query[8];
+    bool want_thumb=!download_flag &&
+                    httpd_query_key_value(query,"thumb",thumb_query,sizeof(thumb_query))==ESP_OK &&
+                    !strcmp(thumb_query,"1");
+    bool served_thumb=false;
     if (!storage_take()) { return unavailable(r,"Storage busy"); }
-    FILE *file=fopen(path,"rb");
+    FILE *file=NULL;
+    if(want_thumb && photo_thumbnail_path(path,thumb_filename,sizeof(thumb_filename))) {
+        file=fopen(thumb_filename,"rb");
+        if(file){served_thumb=true;}
+    }
+    if(!file) { file=fopen(path,"rb"); }
     xSemaphoreGive(s_storage);
     if (!file) { return httpd_resp_send_err(r,HTTPD_404_NOT_FOUND,"Photo not found"); }
     httpd_resp_set_type(r,"image/jpeg");httpd_resp_set_hdr(r,"X-Content-Type-Options","nosniff");
-    if (httpd_query_key_value(query,"download",download,sizeof(download))==ESP_OK && !strcmp(download,"1")) {
+    httpd_resp_set_hdr(r,"X-Photo-Variant",served_thumb?"thumbnail":"original");
+    if(served_thumb)httpd_resp_set_hdr(r,"Cache-Control","public, max-age=86400");
+    if (download_flag) {
         char header[80];snprintf(header,sizeof(header),"attachment; filename=\"%s\"",id+15);
         httpd_resp_set_hdr(r,"Content-Disposition",header);
     }

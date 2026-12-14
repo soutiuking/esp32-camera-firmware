@@ -1,11 +1,15 @@
 #include "photo_gallery.h"
 #include "photo_access.h"
+#include "photo_thumbnail_format.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef ECANCELED
+#define ECANCELED EINTR
+#endif
 
 // Bounded catalog: retain the most recent 96 images, never all file contents.
 static gallery_item_t s_items[PHOTO_GALLERY_LIMIT];
@@ -25,13 +29,14 @@ static unsigned parse_digits(const char *p, int n)
     }
     return value;
 }
-int photo_gallery_scan(const char *root)
+int photo_gallery_scan_cancelable(const char *root,photo_gallery_cancel_fn cancel,void *context)
 {
     s_count = 0;
     DIR *sessions = opendir(root);
     if (!sessions) { return errno == ENOENT ? 0 : (errno ? errno : EIO); }
     struct dirent *session;
     while ((session = readdir(sessions))) {
+        if (cancel && cancel(context)) { closedir(sessions); s_count = 0; return ECANCELED; }
         if (strlen(session->d_name) != 14 || strncmp(session->d_name, "SESSION_", 8)) { continue; }
         unsigned batch = parse_digits(session->d_name + 8, 6);
         if (!batch) { continue; }
@@ -42,6 +47,7 @@ int photo_gallery_scan(const char *root)
         if (!photos) { continue; }
         struct dirent *photo;
         while ((photo = readdir(photos))) {
+            if (cancel && cancel(context)) { closedir(photos); closedir(sessions); s_count = 0; return ECANCELED; }
             const char *name = photo->d_name;
             if (strlen(name) != 21 || strncmp(name, "IMG_", 4) || name[10] != '_' || strcmp(name + 17, ".JPG")) { continue; }
             unsigned file_batch = parse_digits(name + 4, 6), number = parse_digits(name + 11, 6);
@@ -62,6 +68,8 @@ int photo_gallery_scan(const char *root)
     closedir(sessions);
     return 0;
 }
+int photo_gallery_scan(const char *root)
+{ return photo_gallery_scan_cancelable(root,NULL,NULL); }
 int photo_gallery_count(void) { return s_count; }
 const gallery_item_t *photo_gallery_item(int index)
 { return index >= 0 && index < s_count ? &s_items[index] : NULL; }
@@ -80,6 +88,12 @@ int photo_gallery_delete(const char *root,int index,uint32_t session,uint32_t nu
     if(stat(path,&st))return errno?errno:EIO;
     if(!S_ISREG(st.st_mode))return EINVAL;
     if(remove(path))return errno?errno:EIO;
+    // The original is the source of truth. Remove its private preview sidecar
+    // best-effort; a missing THM is normal for photos from older firmware.
+    char thumbnail[PHOTO_PATH_MAX];
+    if(photo_thumbnail_path(path,thumbnail,sizeof(thumbnail))) {
+        (void)remove(thumbnail);
+    }
     memmove(s_items+index,s_items+index+1,(s_count-index-1)*sizeof(s_items[0]));
     --s_count;
     return 0;

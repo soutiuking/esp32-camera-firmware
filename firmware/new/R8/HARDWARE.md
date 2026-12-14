@@ -109,9 +109,9 @@ OV5640 / OV3660 / OV2640 内部 JPEG 压缩
 ## 硬件边界
 
 - 摄像头供电按原板为 AVDD 2.8 V、DVDD 1.5 V、DOVDD 2.8 V。换摄像头前核对实际模组的 24-pin 排序、排线触点方向、供电及 3.3 V XCLK 输入容限；传感器驱动支持不代表模组可直接互换。
-- TF 卡走 SDMMC 单线模式，默认 400 kHz，可在菜单配置中调速；不会自动格式化。初始化前释放 CMD/DAT0、提供连续空闲时钟，避免相同时钟设置重复更新；卡识别、FAT 挂载和目录读分别报告错误。超时/CRC/无效响应或 FAT 底层 I/O 故障后，清理资源并完整复位 SDMMC，再以 400 kHz 重试一次。最终 PDF 中 R6 上拉 CMD、R8 上拉 DAT0、R7 上拉 CLK；CMD 与 DAT0 的外部 10 kOhm 上拉均已存在。为提高不同 SD 卡的兼容性，仍可在卡座端给未使用的 DAT1、DAT2、DAT3 各加约 10 kOhm 到 3.3 V；CLK 上拉不是规范要求，R7 可选择 DNP。
+- TF 卡走 SDMMC 单线模式，当前初始频率为 20 MHz，可在 menuconfig 调整；不会自动格式化。初始化前释放 CMD/DAT0、提供连续空闲时钟，避免相同时钟设置重复更新；卡识别、FAT 挂载和目录读分别报告错误。超时/CRC/无效响应或 FAT 底层 I/O 故障后，清理资源并完整复位 SDMMC，再按 4 MHz、400 kHz 逐级重试。已有构建目录的 `sdkconfig` 若仍保存旧的 400 kHz，需要手工改为 20000 后重新配置。最终 PDF 中 R6 上拉 CMD、R8 上拉 DAT0、R7 上拉 CLK；CMD 与 DAT0 的外部 10 kOhm 上拉均已存在。为提高不同 SD 卡的兼容性，仍可在卡座端给未使用的 DAT1、DAT2、DAT3 各加约 10 kOhm 到 3.3 V；CLK 上拉不是规范要求，R7 可选择 DNP。
 - 上电无卡或挂载失败仍可预览，后续按拍照键重试挂载。挂载成功后首版不支持带电拔卡/换卡，操作前关机；写卡 I/O 失败会报告，不会自动重新格式化。
-- 四个按键每 5 ms 采样，候选电平连续稳定 30 ms 后确认，一次按下产生一次事件；持续按住不会连拍。保存期间忽略新按下，结束后清空积压事件；K4 为拍照键。
+- 四个按键每 5 ms 采样。R8 按下只需候选低电平连续稳定 5 ms（两次采样），释放需稳定 30 ms，既能捕获短促的机械点按，也避免触点抖动在释放前重复产生事件；持续按住不会连拍。保存期间按钮任务不排入新按键，保存完成且忙碌状态解除后的按键会正常进入队列（不再在结束时清空队列）；K4 为拍照键，K1/K2 等随后按键不会再被保存流程吞掉。
 
 ## 代码位置
 
@@ -123,18 +123,21 @@ OV5640 / OV3660 / OV2640 内部 JPEG 压缩
 | `main/display.c` | ST7789 SPI 初始化、横屏及 DMA 同步 |
 | `main/jpeg_preview.c` | ROM 软件解码、RGB565 转换、分块显示 |
 | `main/sd_card.c` | SDMMC 单线挂载，不自动格式化 |
-| `main/photo_store.c` | 批次目录、照片编号、临时写入及错误回滚 |
-| `main/app_main.c` | 按键消抖、预览循环、拍照及状态反馈 |
+| `main/photo_store.c` | 批次目录、照片编号、临时写入、错误回滚及 `.THM` 侧车 |
+| `main/photo_thumbnail.c` / `photo_thumbnail_format.h` | 320×240 内缩略图生成、方向/显示尺寸头及侧车路径 |
+| `main/photo_thumb_cache.c` | 8×32 KiB PSRAM 压缩缩略图缓存与最近使用替换 |
+| `main/storage_worker.c` | FreeRTOS 存储任务：异步扫描/加载、串行拍照保存及异步删除 |
+| `main/app_main.c` | 按键/UI 主循环、预览任务、异步相册状态机及拍照流程 |
 | `main/ui_model.c` / `ui_render.c` / `ui_pixels.c` | 与本地预览器共用的 UI、中文点阵及消抖逻辑 |
 | `main/ui_display.c` | 板端四行缓冲绘制及相机图像上方 UI 遮罩 |
 | `main/photo_gallery.c` | 最新 96 张照片索引，不删除旧照片 |
 | `main/settings_store.c` | NVS 偏好设置和校验记录 |
-| `main/web_service.c` / `main/web/` | Wi-Fi AP、只读网页、MJPEG 视频流和原图下载 |
+| `main/web_service.c` / `main/web/` | Wi-Fi AP、只读网页、MJPEG、缩略图预览和原图下载 |
 | `main/photo_access.c` | 严格照片路径校验及有界分页 |
 
 ## 验证
 
-本工程构建结果见 `VALIDATION.md`；拆分前记录保留在 `VALIDATION-history.md`。主机测试直接编译 `main/photo_store.c`，在临时文件系统验证编号、完整字节写入、错误清理及边界情况，没有用另一份实现代替待测逻辑。
+本工程构建结果见 `VALIDATION.md`，本次异步相册/缩略图改造的主机验证和待实板确认项见 [VALIDATION-ASYNC-THUMB.md](VALIDATION-ASYNC-THUMB.md)；拆分前记录保留在 `VALIDATION-history.md`。主机测试直接编译 `main/photo_store.c`，在临时文件系统验证编号、完整字节写入、错误清理、`.THM` 侧车及边界情况，没有用另一份实现代替待测逻辑。
 
 ```powershell
 # 本机已有的 LCC Windows 编译器

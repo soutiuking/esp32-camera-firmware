@@ -6,9 +6,14 @@
 
 static unsigned test_width, test_height, calls, fail_at;
 static unsigned expected_turn=3,transforms;
-uint8_t *display_frame_buffer(size_t *capacity) { *capacity=0;return NULL; }
-esp_err_t display_frame_begin(void) { return ESP_OK; }
-esp_err_t display_frame_end(bool present) { (void)present;return ESP_OK; }
+static bool composing;
+static unsigned begins,ends,presents;
+static uint8_t staged[320*240*2];
+uint8_t *display_frame_buffer(size_t *capacity) {
+    *capacity=composing?sizeof(staged):0;return composing?staged:NULL;
+}
+esp_err_t display_frame_begin(void) { assert(!composing);composing=true;++begins;return ESP_OK; }
+esp_err_t display_frame_end(bool present) { assert(composing);composing=false;++ends;presents+=present;return ESP_OK; }
 esp_err_t display_frame_transform_image(unsigned turns,int x,int y,int w,int h) {
     assert(turns==expected_turn && x>=0 && y>=0 && w>0 && h>0);
     assert(x+w<=320 && y+h<=240);++transforms;return ESP_OK;
@@ -89,6 +94,21 @@ int main(int argc,char **argv)
 {
     assert(argc==2);assert(jpeg_preview_init()==ESP_OK);
     const unsigned char jpeg[]={255,216,255,217};
+    unsigned mw,mh;
+#if !CONFIG_CAMERA_LCD_ST7735
+    assert(jpeg_preview_memory_draw(jpeg,sizeof(jpeg),&mw,&mh)==ESP_ERR_INVALID_STATE);
+#endif
+    test_width=640;test_height=480;
+    assert(display_frame_begin()==ESP_OK);
+    unsigned before_begin=begins,before_end=ends,before_present=presents;
+    assert(jpeg_preview_memory_draw(jpeg,sizeof(jpeg),&mw,&mh)==ESP_OK);
+    assert(mw==480 && mh==640 && composing);
+    assert(begins==before_begin && ends==before_end && presents==before_present);
+    /* UI may now draw on this still-open frame before its sole presentation. */
+    assert(display_frame_end(true)==ESP_OK && presents==before_present+1);
+    before_present=presents;fail_at=calls+2;
+    assert(jpeg_preview_memory(jpeg,sizeof(jpeg),&mw,&mh)!=ESP_OK);
+    assert(!composing && presents==before_present);fail_at=0;
     for (int fallback=0;fallback<2;++fallback) {
         if (fallback) {
             free(s_band);s_band=NULL;
