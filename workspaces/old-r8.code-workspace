@@ -1,0 +1,24 @@
+{
+  "folders": [
+    {
+      "name": "旧板 N16R8 实验固件",
+      "path": "../firmware/old/R8"
+    }
+  ],
+  "settings": {
+    "git.openRepositoryInParentFolders": "always",
+    "search.exclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true,
+      "**/.venv/**": true,
+      "**/dist/**": true
+    },
+    "files.watcherExclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true
+    },
+    "idf.buildPath": "build/n16r8_dram"
+  }
+}

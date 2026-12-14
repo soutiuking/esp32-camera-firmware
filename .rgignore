@@ -1,0 +1,11 @@
+# Default search stays on maintained source; explicit rg --no-ignore can inspect evidence.
+/archive/
+/tmp/
+/empty-setup-20261128/
+**/build*/
+**/managed_components/
+**/__pycache__/
+**/.venv/
+**/dist/
+**/output/
+*.log

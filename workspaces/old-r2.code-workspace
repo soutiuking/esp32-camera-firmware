@@ -1,0 +1,24 @@
+{
+  "folders": [
+    {
+      "name": "旧板 N16R2 相机",
+      "path": "../firmware/old/R2"
+    }
+  ],
+  "settings": {
+    "git.openRepositoryInParentFolders": "always",
+    "search.exclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true,
+      "**/.venv/**": true,
+      "**/dist/**": true
+    },
+    "files.watcherExclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true
+    },
+    "idf.buildPath": "build/n16r2_psram"
+  }
+}

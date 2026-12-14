@@ -1,0 +1,32 @@
+{
+  "folders": [
+    {
+      "name": "新版 N16R8 相机",
+      "path": "../firmware/new/R8"
+    }
+  ],
+  "settings": {
+    "git.openRepositoryInParentFolders": "always",
+    "search.exclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true,
+      "**/.venv/**": true,
+      "**/dist/**": true
+    },
+    "files.watcherExclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true
+    },
+    "idf.port": "detect",
+    "idf.monitorBaudRate": "115200",
+    "idf.flashBaudRate": "460800",
+    "idf.flashType": "UART",
+    "idf.buildPath": "build/n16r8_psram",
+    "idf.sdkconfigDefaults": [
+      "sdkconfig.defaults",
+      "sdkconfig.defaults.n16r8_psram"
+    ]
+  }
+}

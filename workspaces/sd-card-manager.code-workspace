@@ -1,0 +1,28 @@
+{
+  "folders": [
+    {
+      "name": "SD 卡照片管理",
+      "path": "../sd-card-manager"
+    }
+  ],
+  "settings": {
+    "git.openRepositoryInParentFolders": "always",
+    "search.exclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true,
+      "**/.venv/**": true,
+      "**/dist/**": true
+    },
+    "files.watcherExclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true
+    },
+    "python.analysis.exclude": [
+      "**/build*",
+      "**/.venv",
+      "**/__pycache__"
+    ]
+  }
+}

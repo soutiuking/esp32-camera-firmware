@@ -1,0 +1,60 @@
+[
+  {
+    "id": "new-r8",
+    "title": "新版 N16R8 相机",
+    "path": "firmware/new/R8",
+    "kind": "firmware",
+    "module": "n16r8_psram"
+  },
+  {
+    "id": "new-r2",
+    "title": "新版 N16R2 相机",
+    "path": "firmware/new/R2",
+    "kind": "firmware",
+    "module": "n16r2_psram"
+  },
+  {
+    "id": "old-r2",
+    "title": "旧板 N16R2 相机",
+    "path": "firmware/old/R2",
+    "kind": "firmware",
+    "module": "n16r2_psram"
+  },
+  {
+    "id": "old-r8",
+    "title": "旧板 N16R8 实验固件",
+    "path": "firmware/old/R8",
+    "kind": "firmware",
+    "module": "n16r8_dram"
+  },
+  {
+    "id": "simulator",
+    "title": "相机模拟器与上位机",
+    "path": "simulator",
+    "kind": "tool"
+  },
+  {
+    "id": "sd-card-manager",
+    "title": "SD 卡照片管理",
+    "path": "sd-card-manager",
+    "kind": "tool"
+  },
+  {
+    "id": "serial-flasher",
+    "title": "串口烧录工具",
+    "path": "serial-flasher",
+    "kind": "tool"
+  },
+  {
+    "id": "camera-lab-plugin",
+    "title": "相机实验室 MCP 插件",
+    "path": "camera-lab-plugin",
+    "kind": "tool"
+  },
+  {
+    "id": "hardware",
+    "title": "硬件设计与原理图",
+    "path": "hardware",
+    "kind": "hardware"
+  }
+]

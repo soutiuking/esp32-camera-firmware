@@ -20,6 +20,7 @@ empty-setup-20261128/
 dist/
 output/
 qa/
+tmp/
 data/
 __pycache__/
 .pytest_cache/

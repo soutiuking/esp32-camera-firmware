@@ -1,0 +1,126 @@
+{
+  "sourceRepository": "D:\\esp32-camera",
+  "moves": [
+    {
+      "source": "D:\\esp32相机\\simulator",
+      "destination": "D:\\esp32相机\\04-历史归档\\整理前副本\\simulator"
+    },
+    {
+      "source": "D:\\esp32相机\\sd-card-manager",
+      "destination": "D:\\esp32相机\\04-历史归档\\整理前副本\\sd-card-manager"
+    },
+    {
+      "source": "D:\\esp32相机\\serial-flasher",
+      "destination": "D:\\esp32相机\\04-历史归档\\整理前副本\\serial-flasher"
+    },
+    {
+      "source": "D:\\esp32相机\\camera-lab-plugin",
+      "destination": "D:\\esp32相机\\04-历史归档\\整理前副本\\camera-lab-plugin"
+    },
+    {
+      "source": "D:\\esp32相机\\archive",
+      "destination": "D:\\esp32相机\\04-历史归档\\整理前副本\\archive"
+    },
+    {
+      "source": "D:\\esp32相机\\research",
+      "destination": "D:\\esp32相机\\04-历史归档\\整理前副本\\research"
+    },
+    {
+      "source": "D:\\esp32相机\\摄像头2.8V上拉修正版_N16R2_20261130",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\摄像头2.8V上拉修正版_N16R2_20261130"
+    },
+    {
+      "source": "D:\\esp32相机\\相机排查与读卡工具_20261130",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\相机排查与读卡工具_20261130"
+    },
+    {
+      "source": "D:\\esp32相机\\新板固件_已同步IIC与SD_20261130",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\新板固件_已同步IIC与SD_20261130"
+    },
+    {
+      "source": "D:\\esp32相机\\ESP32相机_离线烧录包_20261129",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\ESP32相机_离线烧录包_20261129"
+    },
+    {
+      "source": "D:\\esp32相机\\SD读卡诊断_N16R2_20261130",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\SD读卡诊断_N16R2_20261130"
+    },
+    {
+      "source": "D:\\esp32相机\\相机排查与读卡工具_20261130.zip",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\相机排查与读卡工具_20261130.zip"
+    },
+    {
+      "source": "D:\\esp32相机\\新板固件_已同步IIC与SD_20261130.zip",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\新板固件_已同步IIC与SD_20261130.zip"
+    },
+    {
+      "source": "D:\\esp32相机\\ESP32相机_离线烧录包_20261129.zip",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\ESP32相机_离线烧录包_20261129.zip"
+    },
+    {
+      "source": "D:\\esp32相机\\serial-flasher.zip",
+      "destination": "D:\\esp32相机\\04-历史归档\\历史发行包\\serial-flasher.zip"
+    },
+    {
+      "source": "D:\\esp32相机\\20250415122445894429696.pdf",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\20250415122445894429696.pdf"
+    },
+    {
+      "source": "D:\\esp32相机\\复盘.docx",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\复盘.docx"
+    },
+    {
+      "source": "D:\\esp32相机\\引脚核对与待确认方案.md",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\引脚核对与待确认方案.md"
+    },
+    {
+      "source": "D:\\esp32相机\\BOM_Board1_PCB1_2026-11-18.xlsx",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\BOM_Board1_PCB1_2026-11-18.xlsx"
+    },
+    {
+      "source": "D:\\esp32相机\\esp32相机.epro",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\esp32相机.epro"
+    },
+    {
+      "source": "D:\\esp32相机\\esp相机.pdf",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\esp相机.pdf"
+    },
+    {
+      "source": "D:\\esp32相机\\esp相机2.pdf",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\esp相机2.pdf"
+    },
+    {
+      "source": "D:\\esp32相机\\esp相机2-page1.png",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\esp相机2-page1.png"
+    },
+    {
+      "source": "D:\\esp32相机\\VSCode编译说明.md",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\VSCode编译说明.md"
+    },
+    {
+      "source": "D:\\esp32相机\\打开R2工程.code-workspace",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\打开R2工程.code-workspace"
+    },
+    {
+      "source": "D:\\esp32相机\\打开R8工程.code-workspace",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\打开R8工程.code-workspace"
+    },
+    {
+      "source": "D:\\esp32相机\\open-r2-vscode.cmd",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\open-r2-vscode.cmd"
+    },
+    {
+      "source": "D:\\esp32相机\\open-r8-vscode.cmd",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\open-r8-vscode.cmd"
+    },
+    {
+      "source": "D:\\esp32相机\\README.md",
+      "destination": "D:\\esp32相机\\04-历史归档\\原始根目录资料\\README.md"
+    },
+    {
+      "source": "D:\\esp32相机\\tmp",
+      "destination": "D:\\esp32相机\\90-本地缓存\\tmp"
+    }
+  ],
+  "hub": "D:\\esp32相机"
+}

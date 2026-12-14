@@ -1,0 +1,28 @@
+{
+  "folders": [
+    {
+      "name": "串口烧录工具",
+      "path": "../serial-flasher"
+    }
+  ],
+  "settings": {
+    "git.openRepositoryInParentFolders": "always",
+    "search.exclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true,
+      "**/.venv/**": true,
+      "**/dist/**": true
+    },
+    "files.watcherExclude": {
+      "**/build*/**": true,
+      "**/managed_components/**": true,
+      "**/__pycache__/**": true
+    },
+    "python.analysis.exclude": [
+      "**/build*",
+      "**/.venv",
+      "**/__pycache__"
+    ]
+  }
+}

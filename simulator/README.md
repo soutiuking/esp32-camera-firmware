@@ -7,7 +7,7 @@
 双击 `start-lab.cmd`，或在 PowerShell 中执行：
 
 ```powershell
-& 'D:\esp32相机\simulator\launch.ps1'
+& 'D:\esp32-camera\simulator\launch.ps1'
 ```
 
 打开 <http://127.0.0.1:8765/lab>。在“工作模式”选择“Wi-Fi 相机上位机”，先让电脑连接相机热点 **S3-CAMERA**（密码 **camera-s3**），相机地址填 `http://192.168.4.1`，再点“连接相机”。电脑上的 K1–K4 按钮和键盘快捷键会送入设备与物理按键共用的 UI 按键队列；K4 拍照，其他键根据设备当前页面操作。服务只监听本机回环地址，Wi-Fi 通信由本地代理转发给相机，不对局域网开放。启动脚本会复用已运行的服务；没有服务时以隐藏进程启动，并将日志保存在 `%LOCALAPPDATA%/esp32-camera-lab/server.log`。
